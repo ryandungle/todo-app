@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { changePasswordFormSchema, newPasswordFormSchema } from "../shared/schemas";
+import { AiMemorySection } from "./AiMemorySection";
 import { api } from "./api";
 import { authClient } from "./auth-client";
 import { ErrorBox, Field, inputClass, issuesToErrors, primaryButton, SuccessBox } from "./ui";
@@ -208,6 +209,8 @@ export function AccountPanel({ user, onClose }: Props) {
               </button>
             </form>
           </section>
+
+          <AiMemorySection />
         </div>
 
         <div className="flex justify-end border-t border-line bg-slate-50/60 px-6 py-3">

@@ -17,3 +17,10 @@ MAIL_FROM=TaskFlow <onboarding@resend.dev>
 # Test keys below always pass; production uses the real widget keys (site key in wrangler.jsonc, secret via wrangler secret).
 TURNSTILE_SITE_KEY=1x00000000000000000000AA
 TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+
+# Optional: AI list generator ("Generate with AI" on the Lists page), powered by the Claude API.
+# Without a key the dialog reports "AI generation is not configured". In production:
+# pnpm exec wrangler secret put ANTHROPIC_API_KEY
+ANTHROPIC_API_KEY=
+# ANTHROPIC_BASE_URL=
+# AI_MODEL=claude-haiku-5-5

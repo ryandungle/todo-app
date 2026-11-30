@@ -1,9 +1,10 @@
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useState, type FormEvent, type KeyboardEvent, type Ref } from "react";
 import { listNameSchema, todoTitleSchema, type Actor, type List, type Todo } from "../shared/schemas";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { isPendingTodo, useTodos } from "./hooks";
 import { listColor } from "./listColor";
 import { chevron, Menu } from "./Menu";
+import { MergeListsDialog } from "./MergeListsDialog";
 import { DuplicateNote, matchTodos, SuggestionList } from "./Suggestions";
 import type { Filter } from "./types";
 
@@ -40,18 +41,24 @@ const roomBadge: Record<RoomStatus, { label: string; cls: string }> = {
 
 type Props = {
   list: List;
+  /** Every list the caller can see; the merge dialog offers the other ones they own. */
+  lists: List[];
   me: Actor;
+  /** Lets the caller focus "Add a task" (Lists filter: Enter on a single match). */
+  addInputRef?: Ref<HTMLInputElement>;
   onShare: () => void;
   onRename: (name: string) => void;
   onDelete: () => Promise<unknown>;
   onLeave: () => Promise<unknown>;
 };
 
-export function TaskTable({ list, me, onShare, onRename, onDelete, onLeave }: Props) {
+export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onDelete, onLeave }: Props) {
   const isOwner = list.role === "owner";
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(list.name);
   const [confirm, setConfirm] = useState<"delete" | "leave" | null>(null);
+  const [merging, setMerging] = useState(false);
+  const canMerge = isOwner && lists.some((l) => l.role === "owner" && l.id !== list.id);
   const [title, setTitle] = useState("");
   const [filter, setFilter] = useState<Filter>(() => loadFilter(list.id));
   const [formError, setFormError] = useState<string | null>(null);
@@ -209,6 +216,12 @@ export function TaskTable({ list, me, onShare, onRename, onDelete, onLeave }: Pr
                         setRenaming(true);
                       },
                     },
+                    {
+                      label: "Merge lists…",
+                      icon: <MergeIcon />,
+                      disabled: !canMerge,
+                      onSelect: () => setMerging(true),
+                    },
                   ]
                 : []),
               { label: isOwner ? "Share & members" : "Members", icon: <UsersIcon />, onSelect: onShare },
@@ -248,6 +261,7 @@ export function TaskTable({ list, me, onShare, onRename, onDelete, onLeave }: Pr
           {list.memberCount > 1 ? ` for all ${list.memberCount} members` : ""}. This can't be undone.
         </ConfirmDialog>
       )}
+      {merging && <MergeListsDialog target={list} lists={lists} onClose={() => setMerging(false)} />}
       {confirm === "leave" && (
         <ConfirmDialog
           title={`Leave “${list.name}”?`}
@@ -263,6 +277,7 @@ export function TaskTable({ list, me, onShare, onRename, onDelete, onLeave }: Pr
         <div className="flex gap-2">
           <div className="relative min-w-0 flex-1">
             <input
+              ref={addInputRef}
               placeholder={`Add a task to ${list.name}…`}
               value={title}
               onChange={(e) => {
@@ -553,6 +568,14 @@ function TrashIcon() {
   return (
     <svg className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+    </svg>
+  );
+}
+
+function MergeIcon() {
+  return (
+    <svg className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M7 4v4a5 5 0 005 5h0a5 5 0 015 5v2M17 4v4a5 5 0 01-5 5M12 13v7m-3-3l3 3 3-3" />
     </svg>
   );
 }

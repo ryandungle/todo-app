@@ -18,6 +18,9 @@ export type Bindings = {
   MAIL_FROM?: string;
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
+  ANTHROPIC_API_KEY?: string;
+  ANTHROPIC_BASE_URL?: string;
+  AI_MODEL?: string;
 };
 
 /** Auth endpoints (relative to /api/auth) that must carry a valid Turnstile token: account creation + anything that sends email to an arbitrary address. */

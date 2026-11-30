@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { AuthConfig } from "../shared/schemas";
 import { account } from "./account";
+import { ai } from "./ai";
 import { authCapabilities, getAuth } from "./auth";
 import { lists } from "./lists";
 import type { Env } from "./middleware";
@@ -23,7 +24,8 @@ app.all("/auth/*", (c) => getAuth(c.env).auth.handler(c.req.raw));
 const api = app
   .get("/config", (c) => c.json(authCapabilities(c.env) satisfies AuthConfig))
   .route("/account", account)
-  .route("/lists", lists);
+  .route("/lists", lists)
+  .route("/ai", ai);
 
 export type ApiType = typeof api;
 

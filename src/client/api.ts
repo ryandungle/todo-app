@@ -1,19 +1,28 @@
 import { hc } from "hono/client";
 import {
+  aiMemorySchema,
   authConfigSchema,
   collaboratorsSchema,
+  generatedListSchema,
   listArraySchema,
   listSchema,
   memberArraySchema,
   memberSchema,
+  mergeResultSchema,
   overviewSchema,
   todoListSchema,
   todoSchema,
+  type AiMemory,
   type AuthConfig,
   type Collaborator,
+  type CreateListWithTodosInput,
   type CreateTodoInput,
+  type FinalizeGenerationInput,
+  type GeneratedList,
   type List,
   type Member,
+  type MergeListsInput,
+  type MergeResult,
   type Overview,
   type Todo,
   type UpdateTodoInput,
@@ -66,6 +75,11 @@ export const api = {
       if (!res.ok) return fail(res, "Failed to create list");
       return listSchema.parse(await res.json());
     },
+    async createWithTodos(input: CreateListWithTodosInput): Promise<List> {
+      const res = await client.api.lists["with-todos"].$post({ json: input });
+      if (!res.ok) return fail(res, "Failed to create list");
+      return listSchema.parse(await res.json());
+    },
     async rename(listId: string, name: string): Promise<void> {
       const res = await client.api.lists[":listId"].$patch({ param: { listId }, json: { name } });
       if (!res.ok) return fail(res, "Failed to rename list");
@@ -73,6 +87,38 @@ export const api = {
     async remove(listId: string): Promise<void> {
       const res = await client.api.lists[":listId"].$delete({ param: { listId } });
       if (!res.ok) return fail(res, "Failed to delete list");
+    },
+    async merge(listId: string, input: MergeListsInput): Promise<MergeResult> {
+      const res = await client.api.lists[":listId"].merge.$post({ param: { listId }, json: input });
+      if (!res.ok) return fail(res, "Failed to merge lists");
+      return mergeResultSchema.parse(await res.json());
+    },
+  },
+
+  ai: {
+    async generateList(prompt: string): Promise<GeneratedList> {
+      const res = await client.api.ai["generate-list"].$post({ json: { prompt } });
+      if (!res.ok) return fail(res, "Failed to generate list");
+      return generatedListSchema.parse(await res.json());
+    },
+    /** Saves a reviewed generation as a real list and tells the server what the user changed. */
+    async finalize(generationId: string, input: FinalizeGenerationInput): Promise<List> {
+      const res = await client.api.ai.generations[":id"].finalize.$post({ param: { id: generationId }, json: input });
+      if (!res.ok) return fail(res, "Failed to create list");
+      return listSchema.parse(await res.json());
+    },
+    async memory(): Promise<AiMemory> {
+      const res = await client.api.ai.memory.$get();
+      if (!res.ok) return fail(res, "Failed to load AI memory");
+      return aiMemorySchema.parse(await res.json());
+    },
+    async saveInstructions(instructions: string): Promise<void> {
+      const res = await client.api.ai.memory.instructions.$put({ json: { instructions } });
+      if (!res.ok) return fail(res, "Failed to save instructions");
+    },
+    async clearMemory(): Promise<void> {
+      const res = await client.api.ai.memory.$delete();
+      if (!res.ok) return fail(res, "Failed to clear AI memory");
     },
   },
 

@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Actor, List, Overview, Todo, UpdateTodoInput } from "../shared/schemas";
+import type { Actor, FinalizeGenerationInput, List, Overview, Todo, UpdateTodoInput } from "../shared/schemas";
 import { api } from "./api";
 
 export const keys = {
   lists: ["lists"] as const,
   overview: ["overview"] as const,
   collaborators: ["collaborators"] as const,
+  aiMemory: ["ai", "memory"] as const,
   todos: (listId: string) => ["lists", listId, "todos"] as const,
   members: (listId: string) => ["lists", listId, "members"] as const,
 };
@@ -62,6 +63,68 @@ export function useLists() {
       leave: (list: List, userId: string) => leave.mutateAsync({ listId: list.id, userId }),
     },
   };
+}
+
+/** Merges sources into `listId`. The sources are gone afterwards, so their caches are dropped rather than refetched. */
+export function useMergeLists() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ listId, sourceListIds }: { listId: string; sourceListIds: string[] }) =>
+      api.lists.merge(listId, { sourceListIds }),
+    onSuccess: (_data, { listId, sourceListIds }) => {
+      queryClient.setQueryData<List[]>(keys.lists, (old) => old?.filter((l) => !sourceListIds.includes(l.id)));
+      for (const id of sourceListIds) queryClient.removeQueries({ queryKey: ["lists", id] });
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: keys.lists }),
+        queryClient.invalidateQueries({ queryKey: keys.overview }),
+        queryClient.invalidateQueries({ queryKey: keys.todos(listId) }),
+      ]);
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// AI list generator
+// ---------------------------------------------------------------------------
+
+export function useGenerateList() {
+  return useMutation({ mutationFn: api.ai.generateList });
+}
+
+/** Saves a reviewed generation as a list. The server also records what was edited, so the memory view is stale afterwards. */
+export function useFinalizeGeneration() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ generationId, input }: { generationId: string; input: FinalizeGenerationInput }) =>
+      api.ai.finalize(generationId, input),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: keys.lists }),
+        queryClient.invalidateQueries({ queryKey: keys.overview }),
+        queryClient.invalidateQueries({ queryKey: keys.aiMemory }),
+      ]),
+  });
+}
+
+// Always refetched when the account panel opens: the profile is refreshed in the background after each save.
+export function useAiMemory() {
+  return useQuery({ queryKey: keys.aiMemory, queryFn: api.ai.memory, staleTime: 0 });
+}
+
+export function useSaveAiInstructions() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.ai.saveInstructions,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.aiMemory }),
+  });
+}
+
+export function useClearAiMemory() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: api.ai.clearMemory,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.aiMemory }),
+  });
 }
 
 // ---------------------------------------------------------------------------

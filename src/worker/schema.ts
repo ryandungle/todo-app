@@ -107,3 +107,36 @@ export const todos = sqliteTable(
   },
   (t) => [index("idx_todos_list_created").on(t.listId, t.createdAt)],
 );
+
+// AI list generator memory. The string[] / object[] columns hold JSON text (see migration 0005).
+export const aiGeneration = sqliteTable(
+  "ai_generation",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    prompt: text("prompt").notNull(),
+    proposed: text("proposed").notNull(),
+    kept: text("kept").notNull().default("[]"),
+    removed: text("removed").notNull().default("[]"),
+    added: text("added").notNull().default("[]"),
+    renamed: text("renamed").notNull().default("[]"),
+    applied: text("applied").notNull().default("[]"),
+    proposedCount: integer("proposed_count").notNull(),
+    editCount: integer("edit_count").notNull().default(0),
+    listId: text("list_id").references(() => list.id, { onDelete: "set null" }),
+    createdAt: integer("created_at").notNull(),
+    finalizedAt: integer("finalized_at"),
+  },
+  (t) => [index("idx_ai_generation_user_created").on(t.userId, t.createdAt)],
+);
+
+export const aiProfile = sqliteTable("ai_profile", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  rules: text("rules").notNull().default("[]"),
+  instructions: text("instructions").notNull().default(""),
+  updatedAt: integer("updated_at").notNull(),
+});

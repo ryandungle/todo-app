@@ -3,6 +3,7 @@ import type { List } from "../shared/schemas";
 import { AccountPanel } from "./AccountPanel";
 import { AuthPage } from "./AuthPage";
 import { DashboardView } from "./DashboardView";
+import { GenerateListDialog } from "./GenerateListDialog";
 import { ResetPasswordPage } from "./ResetPasswordPage";
 import { Header } from "./Header";
 import { useLists } from "./hooks";
@@ -54,6 +55,7 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [generating, setGenerating] = useState(false);
 
   // A stale stored id (list deleted, left, or first visit) silently falls back to the first list.
   const selected: List | null = lists.find((l) => l.id === selectedId) ?? lists[0] ?? null;
@@ -88,7 +90,18 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
           onOpenMenu={() => setMenuOpen(true)}
         >
           {view === "lists" && (
-            <NewListButton onCreate={handleCreate} />
+            <>
+              <button
+                onClick={() => setGenerating(true)}
+                className="inline-flex items-center gap-2 rounded-lg border border-line bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:border-slate-300"
+              >
+                <svg className="size-4 text-brand-600" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
+                </svg>
+                Generate with AI
+              </button>
+              <NewListButton onCreate={handleCreate} />
+            </>
           )}
         </Header>
 
@@ -106,7 +119,9 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
                 lists={lists}
                 me={{ id: user.id, name: user.name }}
                 selected={selected}
+                selectionSaved={lists.some((l) => l.id === selectedId)}
                 onSelect={selectList}
+                onCreate={handleCreate}
                 onShare={() => setSharing(true)}
                 onRename={actions.rename}
                 onDelete={actions.remove}
@@ -122,6 +137,16 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
       </div>
 
       {accountOpen && <AccountPanel user={user} onClose={() => setAccountOpen(false)} />}
+
+      {generating && (
+        <GenerateListDialog
+          onClose={() => setGenerating(false)}
+          onCreated={(id) => {
+            openList(id);
+            setGenerating(false);
+          }}
+        />
+      )}
 
       {sharing && selected && (
         <SharePanel
