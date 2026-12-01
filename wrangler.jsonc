@@ -13,7 +13,8 @@
   },
   "vars": {
     "ENVIRONMENT": "production",
-    "BETTER_AUTH_URL": "https://todo-app.ryandungl3.workers.dev",
+    "BETTER_AUTH_URL": "https://taskflow.ryanle.us",
+    "MAIL_FROM": "TaskFlow <no-reply@ryanle.us>",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAFsIHF5Y-1hivyNj"
   },
   "d1_databases": [

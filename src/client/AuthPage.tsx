@@ -1,13 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { emailSchema, signInSchema, signUpSchema } from "../shared/schemas";
 import { api } from "./api";
 import { authClient, signIn, signUp } from "./auth-client";
+import { isCancelled, KeyIcon, webauthnAvailable } from "./passkeys";
 import { Turnstile, type TurnstileHandle } from "./Turnstile";
 import { ErrorBox, Field, inputClass, issuesToErrors, LinkButton, primaryButton, SuccessBox } from "./ui";
 
 type Mode = "sign-in" | "sign-up" | "magic-link" | "forgot";
 type FieldErrors = Partial<Record<"name" | "email" | "password", string>>;
+
+const secondaryButton =
+  "flex w-full items-center justify-center gap-3 rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-60";
 
 const copy: Record<Mode, { eyebrow: string; title: string; submit: string }> = {
   "sign-in": { eyebrow: "Welcome back", title: "Sign in to TaskFlow", submit: "Sign in" },
@@ -40,6 +44,7 @@ function readFlash(): { error: string | null; notice: string | null } {
 export function AuthPage() {
   const flash = useRef(readFlash()).current;
   const [mode, setMode] = useState<Mode>("sign-in");
+  const [autofillRun, setAutofillRun] = useState(0);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -53,6 +58,7 @@ export function AuthPage() {
   const googleEnabled = config.data?.google ?? false;
   const magicEnabled = config.data?.magicLink ?? false;
   const resetEnabled = config.data?.passwordReset ?? false;
+  const passkeyEnabled = (config.data?.passkey ?? false) && webauthnAvailable();
   const siteKey = config.data?.turnstileSiteKey ?? null;
 
   // Bot protection applies to account creation and anything that emails an arbitrary address.
@@ -86,6 +92,30 @@ export function AuthPage() {
     }
   };
 
+  // autoFill: conditional UI, the browser offers saved passkeys in the email field's suggestions.
+  const handlePasskey = async (autoFill: boolean) => {
+    if (!autoFill) {
+      setServerError(null);
+      setSubmitting(true);
+    }
+    const result = await authClient.signIn.passkey({ autoFill });
+    if (!result.error) return; // the session refetch swaps this page for the app
+    if (!("code" in result.error && isCancelled(result.error.code))) {
+      setServerError(result.error.message ?? "Passkey sign-in failed. Please try again.");
+    }
+    if (!autoFill) {
+      setSubmitting(false);
+      setAutofillRun((n) => n + 1); // the button aborted the autofill request; re-arm it
+    }
+  };
+
+  useEffect(() => {
+    if (mode !== "sign-in" || !passkeyEnabled) return;
+    void PublicKeyCredential.isConditionalMediationAvailable?.().then((ok) => {
+      if (ok) void handlePasskey(true);
+    });
+  }, [mode, passkeyEnabled, autofillRun]);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setServerError(null);
@@ -108,7 +138,7 @@ export function AuthPage() {
         mode === "magic-link"
           ? await authClient.signIn.magicLink({
               email: parsed.data,
-              callbackURL: "/",
+              callbackURL: "/?signedIn=magic-link",
               errorCallbackURL: "/",
               fetchOptions: captchaHeaders(),
             })
@@ -146,6 +176,7 @@ export function AuthPage() {
   };
 
   const showGoogle = googleEnabled && (mode === "sign-in" || mode === "sign-up");
+  const showPasskey = passkeyEnabled && mode === "sign-in";
 
   return (
     <div className="flex min-h-dvh">
@@ -167,22 +198,32 @@ export function AuthPage() {
             />
           ) : (
             <>
-              {showGoogle && (
+              {(showGoogle || showPasskey) && (
                 <div className="mt-8">
-                  <button
-                    type="button"
-                    onClick={handleGoogle}
-                    disabled={submitting}
-                    className="flex w-full items-center justify-center gap-3 rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-60"
-                  >
-                    <GoogleIcon />
-                    Continue with Google
-                  </button>
+                  {showGoogle && (
+                    <button type="button" onClick={handleGoogle} disabled={submitting} className={secondaryButton}>
+                      <GoogleIcon />
+                      Continue with Google
+                    </button>
+                  )}
+                  {showPasskey && (
+                    <button
+                      type="button"
+                      onClick={() => handlePasskey(false)}
+                      disabled={submitting}
+                      className={`${showGoogle ? "mt-2.5 " : ""}${secondaryButton}`}
+                    >
+                      <span className="text-brand-600">
+                        <KeyIcon />
+                      </span>
+                      Sign in with a passkey
+                    </button>
+                  )}
                   <Divider>or</Divider>
                 </div>
               )}
 
-              <form className={`${showGoogle ? "" : "mt-8"} space-y-4`} onSubmit={handleSubmit} noValidate>
+              <form className={`${showGoogle || showPasskey ? "" : "mt-8"} space-y-4`} onSubmit={handleSubmit} noValidate>
                 {mode === "forgot" && (
                   <p className="text-sm text-slate-600">
                     Enter your email and we'll send you a link to choose a new password.
@@ -207,7 +248,7 @@ export function AuthPage() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
-                    autoComplete="email"
+                    autoComplete={mode === "sign-in" ? "username webauthn" : "email"}
                     aria-invalid={fieldErrors.email ? true : undefined}
                   />
                 </Field>

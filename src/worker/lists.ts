@@ -1,20 +1,24 @@
 import { zValidator } from "@hono/zod-validator";
-import { and, count, desc, eq, ne, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Hono } from "hono";
 import {
   addMemberSchema,
   createListSchema,
+  createListWithTodosSchema,
   createTodoSchema,
+  mergeListsSchema,
   moveTodoSchema,
   updateListSchema,
   updateTodoSchema,
   type Collaborators,
   type List,
   type Member,
+  type MergeResult,
   type Overview,
   type Todo,
 } from "../shared/schemas";
+import { planMerge } from "../shared/merge";
 import { createPersonalList, type Db } from "./auth";
 import { notifyRoom, requireList, requireSession, type Env } from "./middleware";
 import { list, listMember, todos, user } from "./schema";
@@ -60,6 +64,56 @@ const toTodo = (row: TodoRow): Todo & { listId: string } => ({
   completedAt: row.completedAt,
 });
 
+/** D1 allows at most 100 bound parameters per statement and a todo row binds 6, so bulk inserts are chunked. */
+const TODO_ROWS_PER_INSERT = 16;
+/** Ids per `IN (...)` delete, under the same 100-parameter limit. */
+const IDS_PER_DELETE = 90;
+
+const chunk = <T>(items: readonly T[], size: number): T[][] =>
+  Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+
+/** A new list owned by `userId`: the statements that create it (plus the owner membership) and the `List` the API returns. */
+function newList(db: Db, userId: string, name: string) {
+  const now = Date.now();
+  const id = crypto.randomUUID();
+  const created: List = { id, name, ownerId: userId, role: "owner", memberCount: 1, createdAt: now, lastSeenAt: null };
+  const statements = [
+    db.insert(list).values({ id, name, ownerId: userId, createdAt: now }),
+    db.insert(listMember).values({ listId: id, userId, role: "owner", createdAt: now }),
+  ] as const;
+  return { created, statements };
+}
+
+/** A new list owned by `userId` with its first todos: the statements that create it and the `List` the API returns. */
+export function newListWithTodos(db: Db, userId: string, name: string, titles: readonly string[]) {
+  const { created, statements } = newList(db, userId, name);
+  const rows = titles.map(
+    (title, i): typeof todos.$inferInsert => ({
+      id: crypto.randomUUID(),
+      listId: created.id,
+      title,
+      completed: false,
+      // The list view sorts newest first, so stepping back 1 ms per title keeps the given order.
+      createdAt: created.createdAt - i,
+      createdBy: userId,
+    }),
+  );
+  return {
+    created,
+    statements: [
+      ...statements,
+      ...chunk(rows, TODO_ROWS_PER_INSERT).map((part) => db.insert(todos).values(part)),
+    ] as const,
+  };
+}
+
+/** Creates a list and fills it with todos in one atomic batch. */
+export async function createListWithTodos(db: Db, userId: string, name: string, titles: readonly string[]) {
+  const { created, statements } = newListWithTodos(db, userId, name, titles);
+  await db.batch(statements);
+  return created;
+}
+
 export const lists = new Hono<Env>()
   .use("*", requireSession)
 
@@ -82,6 +136,7 @@ export const lists = new Hono<Env>()
           ownerId: list.ownerId,
           createdAt: list.createdAt,
           role: listMember.role,
+          lastSeenAt: listMember.lastSeenAt,
           memberCount: sql<number>`coalesce(${memberCounts.memberCount}, 0)`,
         })
         .from(listMember)
@@ -121,17 +176,18 @@ export const lists = new Hono<Env>()
       .orderBy(user.name);
     return c.json({ collaborators: rows } satisfies Collaborators);
   })
+  // Creates a list and fills it with todos in one atomic batch.
+  .post("/with-todos", zValidator("json", createListWithTodosSchema), async (c) => {
+    const { name, titles } = c.req.valid("json");
+    const created = await createListWithTodos(c.get("db"), c.get("session").user.id, name, titles);
+    return c.json(created, 201);
+  })
   .post("/", zValidator("json", createListSchema), async (c) => {
     const db = c.get("db");
     const userId = c.get("session").user.id;
     const { name } = c.req.valid("json");
-    const now = Date.now();
-    const id = crypto.randomUUID();
-    await db.batch([
-      db.insert(list).values({ id, name, ownerId: userId, createdAt: now }),
-      db.insert(listMember).values({ listId: id, userId, role: "owner", createdAt: now }),
-    ]);
-    const created: List = { id, name, ownerId: userId, role: "owner", memberCount: 1, createdAt: now };
+    const { created, statements } = newList(db, userId, name);
+    await db.batch(statements);
     return c.json(created, 201);
   })
   .patch("/:listId", requireList("owner"), zValidator("json", updateListSchema), async (c) => {
@@ -146,6 +202,72 @@ export const lists = new Hono<Env>()
     await c.get("db").delete(list).where(eq(list.id, listId));
     notifyRoom(c.env, c.executionCtx, { type: "list", listId });
     return c.body(null, 204);
+  })
+  // Moves every todo from other lists the caller owns into this one, drops duplicate titles, then deletes the sources.
+  .post("/:listId/merge", requireList("owner"), zValidator("json", mergeListsSchema), async (c) => {
+    const db = c.get("db");
+    const userId = c.get("session").user.id;
+    const targetId = c.get("list").id;
+    const { sourceListIds } = c.req.valid("json");
+    if (sourceListIds.includes(targetId)) return c.json({ error: "Can't merge a list into itself" }, 400);
+
+    const owned = await db
+      .select({ id: list.id })
+      .from(list)
+      .where(and(inArray(list.id, sourceListIds), eq(list.ownerId, userId)));
+    if (owned.length !== sourceListIds.length) {
+      return c.json({ error: "One of the selected lists no longer exists." }, 404);
+    }
+
+    const rows = await db
+      .select({
+        id: todos.id,
+        listId: todos.listId,
+        title: todos.title,
+        completed: todos.completed,
+        createdAt: todos.createdAt,
+      })
+      .from(todos)
+      .where(inArray(todos.listId, [targetId, ...sourceListIds]));
+    const plan = planMerge(targetId, rows);
+
+    try {
+      await db.batch([
+        // One atomic batch, so the order only matters to the type: drizzle wants a fixed first statement.
+        db.update(todos).set({ listId: targetId }).where(inArray(todos.listId, sourceListIds)),
+        ...chunk(plan.removeIds, IDS_PER_DELETE).map((ids) => db.delete(todos).where(inArray(todos.id, ids))),
+        db.delete(listMember).where(inArray(listMember.listId, sourceListIds)),
+        db.delete(list).where(inArray(list.id, sourceListIds)),
+      ]);
+    } catch (err) {
+      // A racing merge deleted a list we were moving todos into; the batch rolled back, so nothing changed.
+      const message = err instanceof Error ? err.message : String(err);
+      if (message.includes("FOREIGN KEY") || message.includes("SQLITE_CONSTRAINT")) {
+        return c.json({ error: "A list changed while merging. Reload and try again." }, 409);
+      }
+      throw err;
+    }
+
+    for (const listId of sourceListIds) notifyRoom(c.env, c.executionCtx, { type: "list", listId });
+    notifyRoom(c.env, c.executionCtx, { type: "todos", listId: targetId });
+
+    const result: MergeResult = {
+      movedCount: plan.moveCount,
+      removedDuplicates: plan.removeIds.length,
+      deletedLists: sourceListIds,
+    };
+    return c.json(result);
+  })
+
+  // Marks the list as seen by the caller now (clears their "N new" badge). No broadcast: it only affects the caller.
+  .post("/:listId/seen", requireList(), async (c) => {
+    const lastSeenAt = Date.now();
+    await c
+      .get("db")
+      .update(listMember)
+      .set({ lastSeenAt })
+      .where(and(eq(listMember.listId, c.get("list").id), eq(listMember.userId, c.get("session").user.id)));
+    return c.json({ lastSeenAt });
   })
 
   // ----- Members ---------------------------------------------------------

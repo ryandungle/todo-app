@@ -56,6 +56,7 @@ export const authConfigSchema = z.object({
   google: z.boolean(),
   magicLink: z.boolean(),
   passwordReset: z.boolean(),
+  passkey: z.boolean(),
   turnstileSiteKey: z.string().nullable(),
 });
 
@@ -98,12 +99,37 @@ export const listSchema = z.object({
   role: memberRoleSchema,
   memberCount: z.number(),
   createdAt: z.number(),
+  /** When the caller last opened this list (ms); null = never, so everything others added is new. */
+  lastSeenAt: z.number().nullable(),
 });
 
 export const listArraySchema = z.array(listSchema);
 
+export const markSeenResultSchema = z.object({ lastSeenAt: z.number() });
+
 export const createListSchema = z.object({ name: listNameSchema });
 export const updateListSchema = z.object({ name: listNameSchema });
+
+// Create a list together with its first todos in one request (used by the `/with-todos` list creation route).
+export const createListWithTodosSchema = z.object({
+  name: listNameSchema,
+  titles: z.array(todoTitleSchema).min(1, "Pick at least one item").max(50, "No more than 50 items"),
+});
+
+// Merge other lists the caller owns into one list, deduplicating titles. The sources are deleted.
+export const mergeListsSchema = z.object({
+  sourceListIds: z
+    .array(z.string().min(1))
+    .min(1, "Pick at least one list")
+    .max(20, "No more than 20 lists at once")
+    .refine((ids) => new Set(ids).size === ids.length, { message: "Each list can only be picked once" }),
+});
+
+export const mergeResultSchema = z.object({
+  movedCount: z.number().int().min(0),
+  removedDuplicates: z.number().int().min(0),
+  deletedLists: z.array(z.string()),
+});
 
 export const memberSchema = z.object({
   userId: z.string(),
@@ -139,3 +165,6 @@ export type RoomEvent = z.infer<typeof roomEventSchema>;
 export type Todo = z.infer<typeof todoSchema>;
 export type CreateTodoInput = z.infer<typeof createTodoSchema>;
 export type UpdateTodoInput = z.infer<typeof updateTodoSchema>;
+export type CreateListWithTodosInput = z.infer<typeof createListWithTodosSchema>;
+export type MergeListsInput = z.infer<typeof mergeListsSchema>;
+export type MergeResult = z.infer<typeof mergeResultSchema>;

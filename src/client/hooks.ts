@@ -64,6 +64,46 @@ export function useLists() {
   };
 }
 
+/** Marks a list as seen for me. Optimistic, so its badge clears at once; nothing is refetched afterwards. */
+export function useMarkSeen() {
+  const queryClient = useQueryClient();
+  const setSeen = (listId: string, lastSeenAt: number) =>
+    queryClient.setQueryData<List[]>(keys.lists, (old) =>
+      old?.map((l) => (l.id === listId ? { ...l, lastSeenAt } : l)),
+    );
+  return useMutation({
+    mutationFn: api.lists.markSeen,
+    onMutate: async (listId) => {
+      // An in-flight lists fetch would bring back the old value and flash the badge.
+      // exact: ["lists"] is also the prefix of every list's todos/members queries, which must keep loading.
+      await queryClient.cancelQueries({ queryKey: keys.lists, exact: true });
+      setSeen(listId, Date.now());
+    },
+    // Keep the server's clock, which is the one todo createdAt values come from.
+    onSuccess: (lastSeenAt, listId) => setSeen(listId, lastSeenAt),
+    // Resync the optimistic write with the server.
+    onError: () => queryClient.invalidateQueries({ queryKey: keys.lists, exact: true }),
+  });
+}
+
+/** Merges sources into `listId`. The sources are gone afterwards, so their caches are dropped rather than refetched. */
+export function useMergeLists() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ listId, sourceListIds }: { listId: string; sourceListIds: string[] }) =>
+      api.lists.merge(listId, { sourceListIds }),
+    onSuccess: (_data, { listId, sourceListIds }) => {
+      queryClient.setQueryData<List[]>(keys.lists, (old) => old?.filter((l) => !sourceListIds.includes(l.id)));
+      for (const id of sourceListIds) queryClient.removeQueries({ queryKey: ["lists", id] });
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: keys.lists }),
+        queryClient.invalidateQueries({ queryKey: keys.overview }),
+        queryClient.invalidateQueries({ queryKey: keys.todos(listId) }),
+      ]);
+    },
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Members
 // ---------------------------------------------------------------------------
@@ -198,6 +238,8 @@ export function useTodos(listId: string, me: Actor) {
   return {
     todos,
     isPending: query.isPending,
+    isError: query.isError,
+    dataUpdatedAt: query.dataUpdatedAt,
     error: query.error ?? create.error ?? update.error ?? remove.error ?? clearCompleted.error,
     counts: {
       all: todos.length,

@@ -13,6 +13,7 @@
     "cf-typegen": "wrangler types"
   },
   "dependencies": {
+    "@better-auth/passkey": "1.7.14",
     "@hono/zod-validator": "^0.7.0",
     "@tanstack/react-query": "^5.90.0",
     "better-auth": "^1.7.14",

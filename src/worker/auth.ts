@@ -1,3 +1,4 @@
+import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { captcha, magicLink } from "better-auth/plugins";
@@ -47,6 +48,7 @@ export function authCapabilities(env: Bindings) {
     google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
     magicLink: email,
     passwordReset: email,
+    passkey: true,
     // Site key is public; the client needs it to render the widget.
     turnstileSiteKey: turnstile ? env.TURNSTILE_SITE_KEY! : null,
   };
@@ -103,6 +105,11 @@ export function createAuth(env: Bindings, db: Db) {
         sendMagicLink: async ({ email, url }) => {
           await sendEmail(env, emailTemplates.magicLink(email, url));
         },
+      }),
+      passkey({
+        rpID: new URL(env.BETTER_AUTH_URL).hostname,
+        rpName: "TaskFlow",
+        origin: new URL(env.BETTER_AUTH_URL).origin,
       }),
     ],
     session: {

@@ -8,6 +8,7 @@ import { Header } from "./Header";
 import { useLists } from "./hooks";
 import { ListsView } from "./ListsView";
 import { MasterListView } from "./MasterListView";
+import { PasskeyNudge } from "./PasskeyNudge";
 import { SharePanel } from "./SharePanel";
 import { Sidebar, type View } from "./Sidebar";
 import { saveFilter } from "./TaskTable";
@@ -88,7 +89,9 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
           onOpenMenu={() => setMenuOpen(true)}
         >
           {view === "lists" && (
-            <NewListButton onCreate={handleCreate} />
+            <>
+              <NewListButton onCreate={handleCreate} />
+            </>
           )}
         </Header>
 
@@ -99,6 +102,9 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
                 {error.message}
               </p>
             )}
+            <div className="mb-5 empty:hidden">
+              <PasskeyNudge />
+            </div>
             {isPending ? (
               <p className="py-20 text-center text-sm text-slate-400">Loading…</p>
             ) : view === "lists" ? (
@@ -106,7 +112,9 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
                 lists={lists}
                 me={{ id: user.id, name: user.name }}
                 selected={selected}
+                selectionSaved={lists.some((l) => l.id === selectedId)}
                 onSelect={selectList}
+                onCreate={handleCreate}
                 onShare={() => setSharing(true)}
                 onRename={actions.rename}
                 onDelete={actions.remove}

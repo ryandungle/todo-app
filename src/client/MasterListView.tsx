@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import type { Actor, List, OverviewTodo } from "../shared/schemas";
-import { RoomSubscriber } from "./DashboardView";
+import { RoomSubscriber } from "./useListRoom";
 import { keys, useOverview, useOverviewMove, useOverviewToggle } from "./hooks";
 import { DuplicateNote, matchTodos, SuggestionList } from "./Suggestions";
 import { actorLabel, Avatar, filterLabel, relativeTime } from "./TaskTable";

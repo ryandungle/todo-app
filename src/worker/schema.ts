@@ -63,6 +63,26 @@ export const verification = sqliteTable(
   (t) => [index("idx_verification_identifier").on(t.identifier)],
 );
 
+export const passkey = sqliteTable(
+  "passkey",
+  {
+    id: text("id").primaryKey(),
+    name: text("name"),
+    publicKey: text("public_key").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    credentialID: text("credential_id").notNull().unique(),
+    counter: integer("counter").notNull(),
+    deviceType: text("device_type").notNull(),
+    backedUp: integer("backed_up", { mode: "boolean" }).notNull(),
+    transports: text("transports"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }),
+    aaguid: text("aaguid"),
+  },
+  (t) => [index("idx_passkey_user_id").on(t.userId)],
+);
+
 export const list = sqliteTable(
   "list",
   {
@@ -87,6 +107,7 @@ export const listMember = sqliteTable(
       .references(() => user.id, { onDelete: "cascade" }),
     role: text("role", { enum: ["owner", "editor"] }).notNull(),
     createdAt: integer("created_at").notNull(),
+    lastSeenAt: integer("last_seen_at"),
   },
   (t) => [primaryKey({ columns: [t.listId, t.userId] }), index("idx_list_member_user").on(t.userId)],
 );

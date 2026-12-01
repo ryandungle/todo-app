@@ -124,3 +124,16 @@ export function useListRoom(listId: string): RoomStatus {
 
   return status;
 }
+
+/** Renders nothing; keeps a room subscription open and reports its status upward. */
+export function RoomSubscriber({
+  listId,
+  onStatus,
+}: {
+  listId: string;
+  onStatus: (listId: string, status: RoomStatus) => void;
+}) {
+  const status = useListRoom(listId);
+  useEffect(() => onStatus(listId, status), [listId, status, onStatus]);
+  return null;
+}

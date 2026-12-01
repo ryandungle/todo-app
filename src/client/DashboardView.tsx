@@ -1,23 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import type { List } from "../shared/schemas";
 import { useOverview } from "./hooks";
 import { Summary } from "./Summary";
-import { useListRoom, type RoomStatus } from "./useListRoom";
+import { RoomSubscriber, type RoomStatus } from "./useListRoom";
 
 type Props = { lists: List[] };
-
-/** Renders nothing; keeps a room subscription open and reports its status upward. */
-export function RoomSubscriber({
-  listId,
-  onStatus,
-}: {
-  listId: string;
-  onStatus: (listId: string, status: RoomStatus) => void;
-}) {
-  const status = useListRoom(listId);
-  useEffect(() => onStatus(listId, status), [listId, status, onStatus]);
-  return null;
-}
 
 export function DashboardView({ lists }: Props) {
   const { todos, error } = useOverview();

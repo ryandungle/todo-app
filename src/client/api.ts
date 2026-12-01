@@ -4,16 +4,21 @@ import {
   collaboratorsSchema,
   listArraySchema,
   listSchema,
+  markSeenResultSchema,
   memberArraySchema,
   memberSchema,
+  mergeResultSchema,
   overviewSchema,
   todoListSchema,
   todoSchema,
   type AuthConfig,
   type Collaborator,
+  type CreateListWithTodosInput,
   type CreateTodoInput,
   type List,
   type Member,
+  type MergeListsInput,
+  type MergeResult,
   type Overview,
   type Todo,
   type UpdateTodoInput,
@@ -66,6 +71,11 @@ export const api = {
       if (!res.ok) return fail(res, "Failed to create list");
       return listSchema.parse(await res.json());
     },
+    async createWithTodos(input: CreateListWithTodosInput): Promise<List> {
+      const res = await client.api.lists["with-todos"].$post({ json: input });
+      if (!res.ok) return fail(res, "Failed to create list");
+      return listSchema.parse(await res.json());
+    },
     async rename(listId: string, name: string): Promise<void> {
       const res = await client.api.lists[":listId"].$patch({ param: { listId }, json: { name } });
       if (!res.ok) return fail(res, "Failed to rename list");
@@ -73,6 +83,16 @@ export const api = {
     async remove(listId: string): Promise<void> {
       const res = await client.api.lists[":listId"].$delete({ param: { listId } });
       if (!res.ok) return fail(res, "Failed to delete list");
+    },
+    async merge(listId: string, input: MergeListsInput): Promise<MergeResult> {
+      const res = await client.api.lists[":listId"].merge.$post({ param: { listId }, json: input });
+      if (!res.ok) return fail(res, "Failed to merge lists");
+      return mergeResultSchema.parse(await res.json());
+    },
+    async markSeen(listId: string): Promise<number> {
+      const res = await client.api.lists[":listId"].seen.$post({ param: { listId } });
+      if (!res.ok) return fail(res, "Failed to mark list as seen");
+      return markSeenResultSchema.parse(await res.json()).lastSeenAt;
     },
   },
 

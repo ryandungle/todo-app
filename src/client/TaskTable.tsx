@@ -1,9 +1,10 @@
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useState, type FormEvent, type KeyboardEvent, type Ref } from "react";
 import { listNameSchema, todoTitleSchema, type Actor, type List, type Todo } from "../shared/schemas";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { isPendingTodo, useTodos } from "./hooks";
+import { isPendingTodo, useMarkSeen, useTodos } from "./hooks";
 import { listColor } from "./listColor";
 import { chevron, Menu } from "./Menu";
+import { MergeListsDialog } from "./MergeListsDialog";
 import { DuplicateNote, matchTodos, SuggestionList } from "./Suggestions";
 import type { Filter } from "./types";
 
@@ -40,18 +41,24 @@ const roomBadge: Record<RoomStatus, { label: string; cls: string }> = {
 
 type Props = {
   list: List;
+  /** Every list the caller can see; the merge dialog offers the other ones they own. */
+  lists: List[];
   me: Actor;
+  /** Lets the caller focus "Add a task" (Lists filter: Enter on a single match). */
+  addInputRef?: Ref<HTMLInputElement>;
   onShare: () => void;
   onRename: (name: string) => void;
   onDelete: () => Promise<unknown>;
   onLeave: () => Promise<unknown>;
 };
 
-export function TaskTable({ list, me, onShare, onRename, onDelete, onLeave }: Props) {
+export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onDelete, onLeave }: Props) {
   const isOwner = list.role === "owner";
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(list.name);
   const [confirm, setConfirm] = useState<"delete" | "leave" | null>(null);
+  const [merging, setMerging] = useState(false);
+  const canMerge = isOwner && lists.some((l) => l.role === "owner" && l.id !== list.id);
   const [title, setTitle] = useState("");
   const [filter, setFilter] = useState<Filter>(() => loadFilter(list.id));
   const [formError, setFormError] = useState<string | null>(null);
@@ -59,10 +66,25 @@ export function TaskTable({ list, me, onShare, onRename, onDelete, onLeave }: Pr
   const [inputFocused, setInputFocused] = useState(false);
   const [highlightId, setHighlightId] = useState<string | null>(null);
 
-  const { todos, isPending, error, counts, actions } = useTodos(list.id, me);
+  const { todos, isPending, isError, dataUpdatedAt, error, counts, actions } = useTodos(list.id, me);
   // Attribution only matters when more than one person can touch the list.
   const shared = list.memberCount > 1;
   const roomStatus = useListRoom(list.id);
+
+  // "This visit": my seen time when the list was opened. The markSeen calls below don't change it,
+  // so rows others added since then stay highlighted until another list is picked (TaskTable is keyed by list).
+  const [visitSeenAt] = useState(list.lastSeenAt ?? 0);
+  const isNew = (todo: Todo) => todo.createdBy?.id !== me.id && todo.createdAt > visitSeenAt;
+
+  // Seen on open, and again whenever the items change while open, so live arrivals don't come back as a badge.
+  const markSeen = useMarkSeen().mutate;
+  const listId = list.id;
+  // Keyed on dataUpdatedAt (stable per fetch), not `todos`, which is a fresh [] every render while the query errors.
+  useEffect(() => {
+    if (dataUpdatedAt === 0 || isError) return;
+    const timer = setTimeout(() => markSeen(listId), 300);
+    return () => clearTimeout(timer);
+  }, [dataUpdatedAt, isError, listId, markSeen]);
 
   // Duplicate guard: surface existing items that look like what's being typed.
   const { similar, exactActive, exactDone } = matchTodos(todos, title);
@@ -209,6 +231,12 @@ export function TaskTable({ list, me, onShare, onRename, onDelete, onLeave }: Pr
                         setRenaming(true);
                       },
                     },
+                    {
+                      label: "Merge lists…",
+                      icon: <MergeIcon />,
+                      disabled: !canMerge,
+                      onSelect: () => setMerging(true),
+                    },
                   ]
                 : []),
               { label: isOwner ? "Share & members" : "Members", icon: <UsersIcon />, onSelect: onShare },
@@ -248,6 +276,7 @@ export function TaskTable({ list, me, onShare, onRename, onDelete, onLeave }: Pr
           {list.memberCount > 1 ? ` for all ${list.memberCount} members` : ""}. This can't be undone.
         </ConfirmDialog>
       )}
+      {merging && <MergeListsDialog target={list} lists={lists} onClose={() => setMerging(false)} />}
       {confirm === "leave" && (
         <ConfirmDialog
           title={`Leave “${list.name}”?`}
@@ -263,6 +292,7 @@ export function TaskTable({ list, me, onShare, onRename, onDelete, onLeave }: Pr
         <div className="flex gap-2">
           <div className="relative min-w-0 flex-1">
             <input
+              ref={addInputRef}
               placeholder={`Add a task to ${list.name}…`}
               value={title}
               onChange={(e) => {
@@ -342,6 +372,7 @@ export function TaskTable({ list, me, onShare, onRename, onDelete, onLeave }: Pr
                   shared={shared}
                   meId={me.id}
                   highlighted={todo.id === highlightId}
+                  isNew={isNew(todo)}
                   onToggle={() => actions.toggle(todo)}
                   onRename={(t) => actions.rename(todo, t)}
                   onDelete={() => actions.remove(todo)}
@@ -384,6 +415,7 @@ function TaskRow({
   shared,
   meId,
   highlighted,
+  isNew,
   onToggle,
   onRename,
   onDelete,
@@ -393,6 +425,8 @@ function TaskRow({
   shared: boolean;
   meId: string;
   highlighted: boolean;
+  /** Added by someone else since my last visit: brand tint, left accent and a "New" tag. */
+  isNew: boolean;
   onToggle: () => void;
   onRename: (title: string) => void;
   onDelete: () => void;
@@ -426,7 +460,9 @@ function TaskRow({
   return (
     <tr
       id={`todo-${todo.id}`}
-      className={`group transition-colors duration-700 ${pending ? "opacity-50" : ""} ${highlighted ? "bg-amber-50" : ""}`}
+      className={`group transition-colors duration-700 ${pending ? "opacity-50" : ""} ${
+        highlighted ? "bg-amber-50" : isNew ? "bg-brand-500/10 shadow-[inset_3px_0_0_var(--color-brand-500)]" : ""
+      }`}
       aria-busy={pending || undefined}
     >
       <td className="hidden px-5 py-3 font-mono text-xs text-slate-400 md:table-cell">{index}</td>
@@ -460,6 +496,11 @@ function TaskRow({
             >
               {todo.title}
             </span>
+            {isNew && (
+              <span className="ml-2 rounded-full bg-brand-500/15 px-2 py-0.5 align-middle font-mono text-[10px] tracking-wider text-brand-700 uppercase">
+                New
+              </span>
+            )}
             {creator && (
               <div className="mt-0.5 hidden items-center gap-1.5 text-xs text-slate-400 md:flex">
                 <Avatar name={todo.createdBy!.name} />
@@ -553,6 +594,14 @@ function TrashIcon() {
   return (
     <svg className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+    </svg>
+  );
+}
+
+function MergeIcon() {
+  return (
+    <svg className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M7 4v4a5 5 0 005 5h0a5 5 0 015 5v2M17 4v4a5 5 0 01-5 5M12 13v7m-3-3l3 3 3-3" />
     </svg>
   );
 }

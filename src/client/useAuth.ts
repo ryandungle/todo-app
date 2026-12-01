@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { signOut, useSession } from "./auth-client";
+import { LAST_SIGN_IN_KEY } from "./passkeys";
 
 export type AuthUser = { id: string; name: string; email: string; emailVerified: boolean };
 
@@ -30,5 +31,11 @@ export function useAuth(): AuthState & { signOut: () => void } {
       ? { status: "signed-in" as const, user }
       : { status: "signed-out" as const, user: null };
 
-  return { ...base, signOut: () => void signOut() };
+  return {
+    ...base,
+    signOut: () => {
+      localStorage.removeItem(LAST_SIGN_IN_KEY);
+      void signOut();
+    },
+  };
 }
