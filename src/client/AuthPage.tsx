@@ -31,6 +31,7 @@ function readFlash(): { error: string | null; notice: string | null } {
     INVALID_TOKEN: "That link is invalid or has already been used.",
     EXPIRED_TOKEN: "That link has expired. Request a new one below.",
     account_not_linked: "This email is already registered with a different sign-in method.",
+    BANNED_USER: "Your account has been suspended.",
   };
   const notices: Record<string, string> = {
     "password-reset": "Your password has been updated. Sign in with it below.",
@@ -61,9 +62,11 @@ export function AuthPage() {
   const passkeyEnabled = (config.data?.passkey ?? false) && webauthnAvailable();
   const siteKey = config.data?.turnstileSiteKey ?? null;
 
-  // Bot protection applies to account creation and anything that emails an arbitrary address.
-  const captchaRequired = siteKey !== null && mode !== "sign-in";
+  // Bot protection applies to password sign-in, account creation and anything that emails an arbitrary address.
+  // Passkey and Google sign-in don't go through this form, so they never wait on it.
+  const captchaRequired = siteKey !== null;
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaFailed, setCaptchaFailed] = useState(false);
   const turnstileRef = useRef<TurnstileHandle>(null);
   const captchaHeaders = () =>
     captchaToken ? { headers: { "x-captcha-response": captchaToken } } : {};
@@ -75,6 +78,7 @@ export function AuthPage() {
     setNotice(null);
     setSentTo(null);
     setCaptchaToken(null);
+    setCaptchaFailed(false);
   };
 
   const failWithCaptchaReset = (message: string) => {
@@ -85,7 +89,7 @@ export function AuthPage() {
   const handleGoogle = async () => {
     setServerError(null);
     setSubmitting(true);
-    const result = await signIn.social({ provider: "google", callbackURL: "/" });
+    const result = await signIn.social({ provider: "google", callbackURL: "/", errorCallbackURL: "/" });
     if (result.error) {
       setServerError(result.error.message ?? "Google sign-in failed.");
       setSubmitting(false);
@@ -100,20 +104,23 @@ export function AuthPage() {
     }
     const result = await authClient.signIn.passkey({ autoFill });
     if (!result.error) return; // the session refetch swaps this page for the app
+    if (autoFill) return; // background request: never surface its errors
     if (!("code" in result.error && isCancelled(result.error.code))) {
       setServerError(result.error.message ?? "Passkey sign-in failed. Please try again.");
     }
-    if (!autoFill) {
-      setSubmitting(false);
-      setAutofillRun((n) => n + 1); // the button aborted the autofill request; re-arm it
-    }
+    setSubmitting(false);
+    setAutofillRun((n) => n + 1); // the button aborted the autofill request; re-arm it
   };
 
   useEffect(() => {
     if (mode !== "sign-in" || !passkeyEnabled) return;
+    let cancelled = false;
     void PublicKeyCredential.isConditionalMediationAvailable?.().then((ok) => {
-      if (ok) void handlePasskey(true);
+      if (ok && !cancelled) void handlePasskey(true);
     });
+    return () => {
+      cancelled = true;
+    };
   }, [mode, passkeyEnabled, autofillRun]);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -166,7 +173,7 @@ export function AuthPage() {
     setSubmitting(true);
     const result =
       mode === "sign-in"
-        ? await signIn.email(parsed.data)
+        ? await signIn.email({ ...parsed.data, fetchOptions: captchaHeaders() })
         : await signUp.email({
             ...(parsed.data as { name: string; email: string; password: string }),
             fetchOptions: captchaHeaders(),
@@ -272,7 +279,28 @@ export function AuthPage() {
                 )}
 
                 {captchaRequired && siteKey && (
-                  <Turnstile key={mode} ref={turnstileRef} siteKey={siteKey} onToken={setCaptchaToken} />
+                  <div hidden={captchaFailed}>
+                  <Turnstile
+                    key={mode}
+                    ref={turnstileRef}
+                    siteKey={siteKey}
+                    onToken={(token) => {
+                      setCaptchaToken(token);
+                      if (token) setCaptchaFailed(false);
+                    }}
+                    onError={() => setCaptchaFailed(true)}
+                  />
+                  </div>
+                )}
+                {captchaRequired && captchaFailed && (
+                  <p role="alert" className="text-xs text-red-600">
+                    Verification couldn't load. Turn off blockers{" "}
+                    {showGoogle && showPasskey
+                      ? "or use passkey or Google."
+                      : showGoogle
+                        ? "or continue with Google."
+                        : "and try again."}
+                  </p>
                 )}
 
                 {notice && <SuccessBox>{notice}</SuccessBox>}

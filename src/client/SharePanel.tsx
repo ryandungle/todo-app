@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { emailSchema, listNameSchema, type List } from "../shared/schemas";
-import { useCollaborators, useMembers } from "./hooks";
+import { emailSchema, listNameSchema, type List, type Member } from "../shared/schemas";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { useCollaborators, useMembers, useTransferList } from "./hooks";
 
 type Props = {
   list: List;
@@ -19,12 +20,15 @@ export function SharePanel({ list, currentUserId, onClose, onRename, onDelete, o
   const [emailError, setEmailError] = useState<string | null>(null);
   const [name, setName] = useState(list.name);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const transfer = useTransferList();
+  const [transferTarget, setTransferTarget] = useState<Member | null>(null);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    // While the transfer confirm is open, Escape only closes that dialog.
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !transferTarget && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, transferTarget]);
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
@@ -183,6 +187,16 @@ export function SharePanel({ list, currentUserId, onClose, onRename, onDelete, o
                     </span>
                     {canRemove && (
                       <button
+                        onClick={() => setTransferTarget(m)}
+                        disabled={transfer.isPending}
+                        className="rounded-md border border-line px-2 py-0.5 text-xs font-medium whitespace-nowrap text-brand-600 hover:border-slate-300 disabled:cursor-not-allowed disabled:opacity-40"
+                        aria-label={`Make ${m.name} owner`}
+                      >
+                        Make owner
+                      </button>
+                    )}
+                    {canRemove && (
+                      <button
                         onClick={() => actions.remove(m.userId)}
                         className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
                         aria-label={`Remove ${m.name}`}
@@ -240,6 +254,22 @@ export function SharePanel({ list, currentUserId, onClose, onRename, onDelete, o
             Done
           </button>
         </div>
+
+        {/* Inside the panel card so its backdrop clicks don't bubble up and close the panel. */}
+        {transferTarget && (
+          <ConfirmDialog
+            title={`Make ${transferTarget.name} the owner of “${list.name}”?`}
+            confirmLabel="Make owner"
+            tone="brand"
+            onConfirm={async () => {
+              await transfer.mutateAsync({ listId: list.id, userId: transferTarget.userId });
+              setTransferTarget(null);
+            }}
+            onCancel={() => setTransferTarget(null)}
+          >
+            You’ll become an editor and lose rename, share, merge and delete.
+          </ConfirmDialog>
+        )}
       </div>
     </div>
   );

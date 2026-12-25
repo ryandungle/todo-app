@@ -6,9 +6,12 @@ type Props = {
   confirmLabel: string;
   onConfirm: () => Promise<unknown> | void;
   onCancel: () => void;
+  /** "brand" for a non-destructive confirm (amber icon, brand button). Defaults to "danger" (red). */
+  tone?: "danger" | "brand";
 };
 
-export function ConfirmDialog({ title, children, confirmLabel, onConfirm, onCancel }: Props) {
+export function ConfirmDialog({ title, children, confirmLabel, onConfirm, onCancel, tone = "danger" }: Props) {
+  const brand = tone === "brand";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -41,7 +44,11 @@ export function ConfirmDialog({ title, children, confirmLabel, onConfirm, onCanc
         className="max-h-[92dvh] w-full max-w-sm overflow-y-auto rounded-t-xl bg-white p-6 shadow-2xl sm:rounded-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-3 flex size-10 items-center justify-center rounded-full bg-red-50 text-red-600">
+        <div
+          className={`mb-3 flex size-10 items-center justify-center rounded-full ${
+            brand ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-600"
+          }`}
+        >
           <svg className="size-5" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
           </svg>
@@ -65,7 +72,9 @@ export function ConfirmDialog({ title, children, confirmLabel, onConfirm, onCanc
             onClick={confirm}
             disabled={busy}
             autoFocus
-            className="rounded-lg bg-red-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-60"
+            className={`rounded-lg px-3.5 py-2 text-sm font-medium text-white disabled:opacity-60 ${
+              brand ? "bg-brand-600 hover:bg-brand-500" : "bg-red-600 hover:bg-red-500"
+            }`}
           >
             {busy ? "Please wait…" : confirmLabel}
           </button>

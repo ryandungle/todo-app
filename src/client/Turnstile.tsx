@@ -12,6 +12,7 @@ type TurnstileApi = {
       callback: (token: string) => void;
       "expired-callback"?: () => void;
       "error-callback"?: () => void;
+      "unsupported-callback"?: () => void;
     },
   ) => string;
   reset: (widgetId: string) => void;
@@ -26,15 +27,29 @@ declare global {
 
 let scriptPromise: Promise<TurnstileApi> | null = null;
 
+/** Give up waiting for the Turnstile API after this long (blocked or stalled script). */
+const LOAD_TIMEOUT_MS = 10_000;
+
 function loadTurnstile(): Promise<TurnstileApi> {
   if (window.turnstile) return Promise.resolve(window.turnstile);
   if (!scriptPromise) {
-    scriptPromise = new Promise((resolve, reject) => {
+    scriptPromise = new Promise<TurnstileApi>((resolve, reject) => {
       const script = document.createElement("script");
+      const fail = () => {
+        clearTimeout(timer);
+        script.remove();
+        scriptPromise = null; // allow a retry on the next mount
+        reject(new Error("Turnstile failed to load"));
+      };
+      const timer = setTimeout(fail, LOAD_TIMEOUT_MS);
       script.src = SCRIPT_SRC;
       script.async = true;
-      script.onload = () => (window.turnstile ? resolve(window.turnstile) : reject(new Error("Turnstile failed to load")));
-      script.onerror = () => reject(new Error("Turnstile failed to load"));
+      script.onload = () => {
+        if (!window.turnstile) return fail();
+        clearTimeout(timer);
+        resolve(window.turnstile);
+      };
+      script.onerror = fail;
       document.head.appendChild(script);
     });
   }
@@ -47,6 +62,8 @@ type Props = {
   siteKey: string;
   /** Called with a fresh token, or null when the token expires / errors. */
   onToken: (token: string | null) => void;
+  /** Called when the script fails to load or the widget reports an error / unsupported browser. */
+  onError?: () => void;
   ref?: Ref<TurnstileHandle>;
 };
 
@@ -54,11 +71,13 @@ type Props = {
  * Cloudflare Turnstile widget. In "managed" mode it is invisible for most visitors
  * and only shows the "Verify you are human" checkbox when a challenge is needed.
  */
-export function Turnstile({ siteKey, onToken, ref }: Props) {
+export function Turnstile({ siteKey, onToken, onError, ref }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | null>(null);
   const onTokenRef = useRef(onToken);
   onTokenRef.current = onToken;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
 
   useImperativeHandle(ref, () => ({
     reset: () => {
@@ -80,10 +99,21 @@ export function Turnstile({ siteKey, onToken, ref }: Props) {
           size: "flexible",
           callback: (token) => onTokenRef.current(token),
           "expired-callback": () => onTokenRef.current(null),
-          "error-callback": () => onTokenRef.current(null),
+          "error-callback": () => {
+            onTokenRef.current(null);
+            onErrorRef.current?.();
+          },
+          "unsupported-callback": () => {
+            onTokenRef.current(null);
+            onErrorRef.current?.();
+          },
         });
       })
-      .catch(() => onTokenRef.current(null));
+      .catch(() => {
+        if (cancelled) return;
+        onTokenRef.current(null);
+        onErrorRef.current?.();
+      });
 
     return () => {
       cancelled = true;

@@ -1,5 +1,6 @@
 import { hc } from "hono/client";
 import {
+  adminUserArraySchema,
   authConfigSchema,
   collaboratorsSchema,
   listArraySchema,
@@ -11,6 +12,7 @@ import {
   overviewSchema,
   todoListSchema,
   todoSchema,
+  type AdminUser,
   type AuthConfig,
   type Collaborator,
   type CreateListWithTodosInput,
@@ -21,13 +23,17 @@ import {
   type MergeResult,
   type Overview,
   type Todo,
+  type TransferListInput,
   type UpdateTodoInput,
 } from "../shared/schemas";
 import type { ApiType } from "../worker/index";
+import { authClient } from "./auth-client";
 
 const client = hc<ApiType>("/");
 
-async function fail(res: { json(): Promise<unknown> }, fallback: string): Promise<never> {
+async function fail(res: { status: number; json(): Promise<unknown> }, fallback: string): Promise<never> {
+  // Session gone (signed out elsewhere, banned): refetch it so useAuth drops to the sign-in page.
+  if (res.status === 401) authClient.$store.notify("$sessionSignal");
   const body = await res.json().catch(() => null);
   const message =
     body && typeof body === "object" && "error" in body && typeof body.error === "string"
@@ -47,6 +53,18 @@ export const api = {
     async setPassword(newPassword: string): Promise<void> {
       const res = await client.api.account.password.$post({ json: { newPassword } });
       if (!res.ok) return fail(res, "Failed to set password");
+    },
+  },
+
+  admin: {
+    async users(): Promise<AdminUser[]> {
+      const res = await client.api.admin.users.$get();
+      if (!res.ok) return fail(res, "Failed to load users");
+      return adminUserArraySchema.parse(await res.json());
+    },
+    async setQuota(userId: string, listQuota: number): Promise<void> {
+      const res = await client.api.admin.users[":userId"].quota.$patch({ param: { userId }, json: { listQuota } });
+      if (!res.ok) return fail(res, "Failed to update quota");
     },
   },
 
@@ -88,6 +106,10 @@ export const api = {
       const res = await client.api.lists[":listId"].merge.$post({ param: { listId }, json: input });
       if (!res.ok) return fail(res, "Failed to merge lists");
       return mergeResultSchema.parse(await res.json());
+    },
+    async transfer(listId: string, input: TransferListInput): Promise<void> {
+      const res = await client.api.lists[":listId"].transfer.$post({ param: { listId }, json: input });
+      if (!res.ok) return fail(res, "Failed to transfer list");
     },
     async markSeen(listId: string): Promise<number> {
       const res = await client.api.lists[":listId"].seen.$post({ param: { listId } });

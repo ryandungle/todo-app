@@ -2,9 +2,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import type { Actor, List, OverviewTodo } from "../shared/schemas";
 import { RoomSubscriber } from "./useListRoom";
-import { keys, useOverview, useOverviewMove, useOverviewToggle } from "./hooks";
+import { keys, useOverview, useOverviewMove, useOverviewRename, useOverviewToggle } from "./hooks";
 import { DuplicateNote, matchTodos, SuggestionList } from "./Suggestions";
-import { actorLabel, Avatar, filterLabel, relativeTime } from "./TaskTable";
+import { EditTaskDialog } from "./EditTaskDialog";
+import { actorLabel, Avatar, filterLabel, PencilIcon, relativeTime } from "./TaskTable";
 import type { Filter } from "./types";
 import { ListTag } from "./ListTag";
 import { listColor } from "./listColor";
@@ -25,6 +26,8 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
   const { todos, isPending, error } = useOverview();
   const toggle = useOverviewToggle(me);
   const move = useOverviewMove();
+  const rename = useOverviewRename();
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [inputFocused, setInputFocused] = useState(false);
@@ -94,7 +97,7 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
     active: todos.filter((t) => !t.completed).length,
     completed: todos.filter((t) => t.completed).length,
   };
-  const failure = error ?? add.error ?? toggle.error ?? move.error;
+  const failure = error ?? add.error ?? toggle.error ?? move.error ?? rename.error;
   const sharedListIds = new Set(lists.filter((l) => l.memberCount > 1).map((l) => l.id));
 
   return (
@@ -215,18 +218,19 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
             <th className="w-36 px-3 py-2.5 font-medium">List</th>
             <th className="w-24 px-3 py-2.5 font-medium">Status</th>
             <th className="hidden w-28 px-3 py-2.5 font-medium md:table-cell">Added</th>
+            <th className="w-px px-3 py-2.5 font-medium" aria-label="Actions" />
           </tr>
         </thead>
         <tbody className="divide-y divide-line">
           {isPending ? (
             <tr>
-              <td colSpan={5} className="px-5 py-10 text-center text-slate-400">
+              <td colSpan={6} className="px-5 py-10 text-center text-slate-400">
                 Loading…
               </td>
             </tr>
           ) : rows.length === 0 ? (
             <tr>
-              <td colSpan={5} className="px-5 py-10 text-center text-slate-400">
+              <td colSpan={6} className="px-5 py-10 text-center text-slate-400">
                 {todos.length === 0 ? "No tasks yet. Add one above." : "No tasks match."}
               </td>
             </tr>
@@ -277,7 +281,11 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
                 </td>
                 <td className="px-3 py-3">
                   <div>
-                    <span className={`wrap-anywhere ${todo.completed ? "text-slate-400 line-through" : "text-slate-800"}`}>
+                    <span
+                      className={`wrap-anywhere ${todo.completed ? "text-slate-400 line-through" : "text-slate-800"}`}
+                      onDoubleClick={() => setEditingId(todo.id)}
+                      title="Double-click to edit"
+                    >
                       {todo.title}
                     </span>
                     {creator && (
@@ -298,6 +306,13 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
                       {completer && <span>· done by {completer}</span>}
                     </div>
                   </div>
+                  {editingId === todo.id && (
+                    <EditTaskDialog
+                      title={todo.title}
+                      onSave={(title) => rename.mutate({ listId: todo.listId, id: todo.id, title })}
+                      onClose={() => setEditingId(null)}
+                    />
+                  )}
                 </td>
                 <td className="hidden px-3 py-3 md:table-cell">
                   {moveMenu}
@@ -320,6 +335,23 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
                 </td>
                 <td className="hidden px-3 py-3 font-mono text-xs text-slate-400 md:table-cell">
                   {relativeTime(todo.createdAt)}
+                </td>
+                <td className="w-px px-3 py-3 text-right whitespace-nowrap">
+                  <Menu align="right" items={[{ label: "Edit", icon: <PencilIcon />, onSelect: () => setEditingId(todo.id) }]}>
+                    {(props) => (
+                      <button
+                        {...props}
+                        className="rounded-lg border border-transparent p-1.5 text-slate-400 transition hover:border-line hover:bg-white hover:text-slate-700 focus-visible:border-line aria-expanded:border-line aria-expanded:bg-white aria-expanded:text-slate-700"
+                        aria-label={`Actions for "${todo.title}"`}
+                      >
+                        <svg className="size-4" fill="currentColor" viewBox="0 0 24 24">
+                          <circle cx="5" cy="12" r="1.8" />
+                          <circle cx="12" cy="12" r="1.8" />
+                          <circle cx="19" cy="12" r="1.8" />
+                        </svg>
+                      </button>
+                    )}
+                  </Menu>
                 </td>
               </tr>
               );

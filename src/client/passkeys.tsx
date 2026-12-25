@@ -8,7 +8,7 @@ export const webauthnAvailable = () => typeof window.PublicKeyCredential !== "un
 
 /** The browser prompt was dismissed (NotAllowedError) or superseded by another ceremony. Not worth an error message. */
 export const isCancelled = (code: string | undefined) =>
-  code === "ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY" || code === "ERROR_CEREMONY_ABORTED";
+  code === "ERROR_PASSTHROUGH_SEE_CAUSE_PROPERTY" || code === "ERROR_CEREMONY_ABORTED" || code === "AUTH_CANCELLED";
 
 export const shortDate = (date: Date | string) =>
   new Date(date).toLocaleDateString(undefined, { month: "short", day: "numeric" });

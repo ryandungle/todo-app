@@ -20,15 +20,16 @@ function invalidateSoon(
   queryClient: QueryClient,
   queryKey: readonly unknown[],
   delayMs = INVALIDATE_DELAY,
+  exact = false,
 ) {
-  const id = JSON.stringify(queryKey);
+  const id = JSON.stringify([queryKey, exact]);
   const pending = pendingInvalidations.get(id);
   if (pending) clearTimeout(pending);
   pendingInvalidations.set(
     id,
     setTimeout(() => {
       pendingInvalidations.delete(id);
-      queryClient.invalidateQueries({ queryKey });
+      queryClient.invalidateQueries({ queryKey, exact });
     }, delayMs),
   );
 }
@@ -93,10 +94,10 @@ export function useListRoom(listId: string): RoomStatus {
             break;
           case "members":
             invalidateSoon(queryClient, keys.members(listId));
-            invalidateSoon(queryClient, keys.lists);
+            invalidateSoon(queryClient, keys.lists, INVALIDATE_DELAY, true);
             break;
           case "list":
-            invalidateSoon(queryClient, keys.lists);
+            invalidateSoon(queryClient, keys.lists, INVALIDATE_DELAY, true);
             break;
         }
       };

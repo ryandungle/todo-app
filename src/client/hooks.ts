@@ -146,6 +146,20 @@ export function useMembers(listId: string) {
   };
 }
 
+/** Hands `listId` to another member. Room events update everyone else; this refreshes the caller's own badges and role. */
+export function useTransferList() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ listId, userId }: { listId: string; userId: string }) => api.lists.transfer(listId, { userId }),
+    onSuccess: (_data, { listId }) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: keys.members(listId) }),
+        // exact: ["lists"] is also the prefix of every list's todos/members queries.
+        queryClient.invalidateQueries({ queryKey: keys.lists, exact: true }),
+      ]),
+  });
+}
+
 export function useCollaborators() {
   const query = useQuery({ queryKey: keys.collaborators, queryFn: api.lists.collaborators });
   return { collaborators: query.data ?? [] };
@@ -172,8 +186,6 @@ function useOptimistic<TVars>(
     },
     onError: (_err, _vars, context) => {
       if (context?.previous) queryClient.setQueryData(key, context.previous);
-    },
-    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: key });
       queryClient.invalidateQueries({ queryKey: keys.overview });
     },
@@ -239,7 +251,8 @@ export function useTodos(listId: string, me: Actor) {
     todos,
     isPending: query.isPending,
     isError: query.isError,
-    dataUpdatedAt: query.dataUpdatedAt,
+    hasData: query.dataUpdatedAt !== 0,
+    isFetching: query.isFetching,
     error: query.error ?? create.error ?? update.error ?? remove.error ?? clearCompleted.error,
     counts: {
       all: todos.length,
@@ -290,10 +303,30 @@ export function useOverviewToggle(me: Actor) {
       );
       return { previous };
     },
-    onError: (_err, _vars, context) => {
+    onError: (_err, { listId }, context) => {
       if (context?.previous) queryClient.setQueryData(keys.overview, context.previous);
+      queryClient.invalidateQueries({ queryKey: keys.overview });
+      queryClient.invalidateQueries({ queryKey: keys.todos(listId) });
     },
-    onSettled: (_data, _err, { listId }) => {
+  });
+}
+
+export function useOverviewRename() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ listId, id, title }: { listId: string; id: string; title: string }) =>
+      api.todos.update(listId, id, { title }),
+    onMutate: async ({ id, title }) => {
+      await queryClient.cancelQueries({ queryKey: keys.overview });
+      const previous = queryClient.getQueryData<Overview>(keys.overview);
+      queryClient.setQueryData<Overview>(
+        keys.overview,
+        (old) => old && { todos: old.todos.map((t) => (t.id === id ? { ...t, title } : t)) },
+      );
+      return { previous };
+    },
+    onError: (_err, { listId }, context) => {
+      if (context?.previous) queryClient.setQueryData(keys.overview, context.previous);
       queryClient.invalidateQueries({ queryKey: keys.overview });
       queryClient.invalidateQueries({ queryKey: keys.todos(listId) });
     },
@@ -316,10 +349,8 @@ export function useOverviewMove() {
       );
       return { previous };
     },
-    onError: (_err, _vars, context) => {
+    onError: (_err, { fromListId, toListId }, context) => {
       if (context?.previous) queryClient.setQueryData(keys.overview, context.previous);
-    },
-    onSettled: (_data, _err, { fromListId, toListId }) => {
       queryClient.invalidateQueries({ queryKey: keys.overview });
       queryClient.invalidateQueries({ queryKey: keys.todos(fromListId) });
       queryClient.invalidateQueries({ queryKey: keys.todos(toListId) });

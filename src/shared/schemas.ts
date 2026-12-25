@@ -142,6 +142,35 @@ export const memberArraySchema = z.array(memberSchema);
 
 export const addMemberSchema = z.object({ email: emailSchema });
 
+// Hand the list to an existing member; the caller stays on as an editor.
+export const transferListSchema = z.object({ userId: z.string().min(1) });
+
+// One row of the admin Users page. Timestamps are ms.
+export const adminUserSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+  image: z.string().nullable(),
+  role: z.string().nullable(),
+  banned: z.boolean(),
+  banReason: z.string().nullable(),
+  banExpires: z.number().nullable(),
+  createdAt: z.number(),
+  listQuota: z.number(),
+  ownedLists: z.number(),
+  memberLists: z.number(),
+  lastSeenAt: z.number().nullable(),
+  signInMethods: z.object({
+    google: z.boolean(),
+    password: z.boolean(),
+    passkeys: z.number(),
+    magicLink: z.boolean(),
+  }),
+});
+export const adminUserArraySchema = z.array(adminUserSchema);
+
+export const setQuotaSchema = z.object({ listQuota: z.number().int().min(0).max(1000) });
+
 export const collaboratorSchema = z.object({ id: z.string(), name: z.string(), email: z.string() });
 export const collaboratorsSchema = z.object({ collaborators: z.array(collaboratorSchema) });
 
@@ -168,3 +197,6 @@ export type UpdateTodoInput = z.infer<typeof updateTodoSchema>;
 export type CreateListWithTodosInput = z.infer<typeof createListWithTodosSchema>;
 export type MergeListsInput = z.infer<typeof mergeListsSchema>;
 export type MergeResult = z.infer<typeof mergeResultSchema>;
+export type TransferListInput = z.infer<typeof transferListSchema>;
+export type AdminUser = z.infer<typeof adminUserSchema>;
+export type SetQuotaInput = z.infer<typeof setQuotaSchema>;

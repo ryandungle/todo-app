@@ -1,10 +1,10 @@
-export type View = "dashboard" | "lists" | "master";
+export type View = "dashboard" | "lists" | "master" | "users";
 
 type Props = {
   view: View;
   onNavigate: (view: View) => void;
   listCount: number;
-  user: { name: string; email: string };
+  user: { name: string; email: string; role?: string | null };
   onSignOut: () => void;
   onOpenAccount: () => void;
   /** Mobile drawer state; ignored on large screens where the sidebar is always visible. */
@@ -27,6 +27,11 @@ const navItems: { key: View; label: string; icon: string }[] = [
     key: "master",
     label: "Master List",
     icon: "M4 6h16M4 12h16M4 18h10",
+  },
+  {
+    key: "users",
+    label: "Users",
+    icon: "M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z",
   },
 ];
 
@@ -74,7 +79,7 @@ export function Sidebar({ view, onNavigate, listCount, user, onSignOut, onOpenAc
       </div>
 
       <nav className="flex flex-col gap-1 p-2.5 pt-4">
-        {navItems.map((item) => {
+        {navItems.filter((item) => item.key !== "users" || user.role === "admin").map((item) => {
           const active = view === item.key;
           return (
             <button

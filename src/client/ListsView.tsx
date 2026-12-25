@@ -17,6 +17,7 @@ type Props = {
   selectionSaved: boolean;
   onSelect: (id: string) => void;
   onCreate: (name: string) => Promise<unknown>;
+  limitMessage: string | null;
   onShare: () => void;
   onRename: (list: List, name: string) => void;
   onDelete: (list: List) => Promise<unknown>;
@@ -30,6 +31,7 @@ export function ListsView({
   selectionSaved,
   onSelect,
   onCreate,
+  limitMessage,
   onShare,
   onRename,
   onDelete,
@@ -67,6 +69,7 @@ export function ListsView({
             onSelect={pick}
             onRemove={setRemoving}
             onCreate={onCreate}
+            limitMessage={limitMessage}
           />
           {selected && (
             <TaskTable

@@ -3,7 +3,14 @@ import { useEffect } from "react";
 import { signOut, useSession } from "./auth-client";
 import { LAST_SIGN_IN_KEY } from "./passkeys";
 
-export type AuthUser = { id: string; name: string; email: string; emailVerified: boolean };
+export type AuthUser = {
+  id: string;
+  name: string;
+  email: string;
+  emailVerified: boolean;
+  role?: string | null;
+  listQuota?: number;
+};
 
 type AuthState =
   | { status: "loading"; user: null }

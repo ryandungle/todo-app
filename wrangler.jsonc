@@ -25,6 +25,19 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Per-IP limits on auth endpoints (see src/worker/index.ts). Counted per Cloudflare location, not globally.
+  "ratelimits": [
+    {
+      "name": "AUTH_SIGN_IN_LIMIT",
+      "namespace_id": "1001",
+      "simple": { "limit": 10, "period": 60 }
+    },
+    {
+      "name": "AUTH_EMAIL_LIMIT",
+      "namespace_id": "1002",
+      "simple": { "limit": 3, "period": 60 }
+    }
+  ],
   "durable_objects": {
     "bindings": [
       {

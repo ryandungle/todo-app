@@ -107,6 +107,8 @@ type Props = {
   /** Trash button: delete (owner) or leave (editor). */
   onRemove: (list: List) => void;
   onCreate: (name: string) => Promise<unknown>;
+  /** Set when the user is at their list quota: Create is disabled and this is shown instead. */
+  limitMessage: string | null;
 };
 
 export function ListAccordion({
@@ -118,6 +120,7 @@ export function ListAccordion({
   onSelect,
   onRemove,
   onCreate,
+  limitMessage,
 }: Props) {
   const [open, setOpenState] = useState(() => !selectionSaved || !loadCollapsed());
   const [query, setQuery] = useState("");
@@ -229,14 +232,16 @@ export function ListAccordion({
               <div className="mt-2.5">
                 <button
                   onClick={create}
-                  disabled={creating}
+                  disabled={creating || !!limitMessage}
                   className="inline-flex max-w-full items-center gap-2 rounded-lg border border-brand-500/40 bg-brand-500/5 px-3 py-2 text-sm font-medium text-teal-700 hover:bg-brand-500/10 disabled:opacity-40"
                 >
                   <Icon d={paths.plus} strokeWidth={2} />
                   <span className="truncate">Create list “{q}”</span>
                 </button>
               </div>
-              {createError && <p className="mt-2 text-xs text-red-600">{createError}</p>}
+              {(limitMessage ?? createError) && (
+                <p className={`mt-2 text-xs ${limitMessage ? "text-amber-700" : "text-red-600"}`}>{limitMessage ?? createError}</p>
+              )}
             </div>
           ) : (
             <div className="divide-y divide-line border-t border-line">

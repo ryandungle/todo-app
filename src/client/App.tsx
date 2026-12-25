@@ -1,4 +1,5 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { AdminView } from "./AdminView";
 import type { List } from "../shared/schemas";
 import { AccountPanel } from "./AccountPanel";
 import { AuthPage } from "./AuthPage";
@@ -50,7 +51,17 @@ export function App() {
 
 function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
   const { lists, isPending, error, actions } = useLists();
-  const [view, setView] = usePersisted<View>(VIEW_KEY, "dashboard");
+  const [storedView, setView] = usePersisted<View>(VIEW_KEY, "dashboard");
+  const isAdmin = user.role === "admin";
+  // A non-admin with a stale "users" selection gets the dashboard.
+  const view: View = storedView === "users" && !isAdmin ? "dashboard" : (storedView ?? "dashboard");
+
+  // /admin opens the users view for admins, then the URL goes back to /.
+  useEffect(() => {
+    if (location.pathname !== "/admin") return;
+    if (isAdmin) setView("users");
+    history.replaceState(null, "", "/");
+  }, [isAdmin, setView]);
   const [selectedId, selectList] = usePersisted<string>(SELECTED_KEY, null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -64,6 +75,12 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
     setView("lists");
   };
 
+  const ownedCount = lists.filter((l) => l.role === "owner").length;
+  const limitMessage =
+    user.listQuota !== undefined && ownedCount >= user.listQuota
+      ? `You've reached your limit of ${user.listQuota} ${user.listQuota === 1 ? "list" : "lists"}. Delete one or ask the admin for more.`
+      : null;
+
   const handleCreate = async (name: string) => {
     const created = await actions.create(name);
     saveFilter(created.id, "active");
@@ -73,7 +90,7 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
   return (
     <div className="flex h-dvh overflow-hidden">
       <Sidebar
-        view={view ?? "dashboard"}
+        view={view}
         onNavigate={setView}
         listCount={lists.length}
         user={user}
@@ -85,12 +102,12 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Header
-          title={view === "lists" ? "Lists" : view === "master" ? "Master List" : "Dashboard"}
+          title={view === "lists" ? "Lists" : view === "master" ? "Master List" : view === "users" ? "Users" : "Dashboard"}
           onOpenMenu={() => setMenuOpen(true)}
         >
           {view === "lists" && (
             <>
-              <NewListButton onCreate={handleCreate} />
+              <NewListButton onCreate={handleCreate} limitMessage={limitMessage} />
             </>
           )}
         </Header>
@@ -115,6 +132,7 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
                 selectionSaved={lists.some((l) => l.id === selectedId)}
                 onSelect={selectList}
                 onCreate={handleCreate}
+                limitMessage={limitMessage}
                 onShare={() => setSharing(true)}
                 onRename={actions.rename}
                 onDelete={actions.remove}
@@ -122,6 +140,8 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
               />
             ) : view === "master" ? (
               <MasterListView lists={lists} me={{ id: user.id, name: user.name }} />
+            ) : view === "users" ? (
+              <AdminView me={user} />
             ) : (
               <DashboardView lists={lists} />
             )}
@@ -129,7 +149,7 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
         </main>
       </div>
 
-      {accountOpen && <AccountPanel user={user} onClose={() => setAccountOpen(false)} />}
+      {accountOpen && <AccountPanel user={user} onClose={() => setAccountOpen(false)} onOpenAdmin={() => setView("users")} />}
 
       {sharing && selected && (
         <SharePanel
@@ -145,7 +165,13 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
   );
 }
 
-function NewListButton({ onCreate }: { onCreate: (name: string) => Promise<unknown> }) {
+function NewListButton({
+  onCreate,
+  limitMessage,
+}: {
+  onCreate: (name: string) => Promise<unknown>;
+  limitMessage: string | null;
+}) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -153,7 +179,7 @@ function NewListButton({ onCreate }: { onCreate: (name: string) => Promise<unkno
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = name.trim();
-    if (!trimmed) return;
+    if (!trimmed || limitMessage) return;
     try {
       await onCreate(trimmed);
       setName("");
@@ -179,7 +205,7 @@ function NewListButton({ onCreate }: { onCreate: (name: string) => Promise<unkno
   }
 
   return (
-    <form onSubmit={submit} className="flex items-center gap-2">
+    <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
       <input
         autoFocus
         value={name}
@@ -192,7 +218,7 @@ function NewListButton({ onCreate }: { onCreate: (name: string) => Promise<unkno
       />
       <button
         type="submit"
-        disabled={!name.trim()}
+        disabled={!name.trim() || !!limitMessage}
         className="rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-500 disabled:opacity-40"
       >
         Create
@@ -204,6 +230,11 @@ function NewListButton({ onCreate }: { onCreate: (name: string) => Promise<unkno
       >
         Cancel
       </button>
+      {(limitMessage ?? error) && (
+        <p className={`basis-full text-xs ${limitMessage ? "text-amber-700" : "text-red-600"}`}>
+          {limitMessage ?? error}
+        </p>
+      )}
     </form>
   );
 }

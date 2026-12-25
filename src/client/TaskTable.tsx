@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent, type KeyboardEvent, type Ref } from "react";
+import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { listNameSchema, todoTitleSchema, type Actor, type List, type Todo } from "../shared/schemas";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { EditTaskDialog } from "./EditTaskDialog";
 import { isPendingTodo, useMarkSeen, useTodos } from "./hooks";
 import { listColor } from "./listColor";
 import { chevron, Menu } from "./Menu";
@@ -52,8 +53,22 @@ type Props = {
   onLeave: () => Promise<unknown>;
 };
 
+function useIsNarrow() {
+  const query = "(max-width: 639px)";
+  const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const onChange = () => setNarrow(mq.matches);
+    onChange();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return narrow;
+}
+
 export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onDelete, onLeave }: Props) {
   const isOwner = list.role === "owner";
+  const narrow = useIsNarrow();
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(list.name);
   const [confirm, setConfirm] = useState<"delete" | "leave" | null>(null);
@@ -66,7 +81,7 @@ export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onD
   const [inputFocused, setInputFocused] = useState(false);
   const [highlightId, setHighlightId] = useState<string | null>(null);
 
-  const { todos, isPending, isError, dataUpdatedAt, error, counts, actions } = useTodos(list.id, me);
+  const { todos, isPending, isError, hasData, isFetching, error, counts, actions } = useTodos(list.id, me);
   // Attribution only matters when more than one person can touch the list.
   const shared = list.memberCount > 1;
   const roomStatus = useListRoom(list.id);
@@ -79,12 +94,16 @@ export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onD
   // Seen on open, and again whenever the items change while open, so live arrivals don't come back as a badge.
   const markSeen = useMarkSeen().mutate;
   const listId = list.id;
-  // Keyed on dataUpdatedAt (stable per fetch), not `todos`, which is a fresh [] every render while the query errors.
+  // Keyed on the falling edge of isFetching (a server fetch finished), not dataUpdatedAt: optimistic setQueryData
+  // bumps dataUpdatedAt too, which would fire a second /seen per mutation. Starts true so a mount with cached data counts.
+  const wasFetching = useRef(true);
   useEffect(() => {
-    if (dataUpdatedAt === 0 || isError) return;
+    const fetched = wasFetching.current && !isFetching;
+    wasFetching.current = isFetching;
+    if (!fetched || !hasData || isError) return;
     const timer = setTimeout(() => markSeen(listId), 300);
     return () => clearTimeout(timer);
-  }, [dataUpdatedAt, isError, listId, markSeen]);
+  }, [isFetching, hasData, isError, listId, markSeen]);
 
   // Duplicate guard: surface existing items that look like what's being typed.
   const { similar, exactActive, exactDone } = matchTodos(todos, title);
@@ -201,7 +220,7 @@ export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onD
           <button
             onClick={actions.clearCompleted}
             disabled={counts.completed === 0}
-            className="rounded-lg border border-line bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:border-slate-300 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
+            className="hidden sm:inline-flex rounded-lg border border-line bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:border-slate-300 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
           >
             Clear completed
           </button>
@@ -221,6 +240,9 @@ export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onD
           <Menu
             align="right"
             items={[
+              ...(narrow
+                ? [{ label: "Clear completed", icon: <CheckCircleIcon />, disabled: counts.completed === 0, onSelect: actions.clearCompleted }]
+                : []),
               ...(isOwner
                 ? [
                     {
@@ -432,25 +454,9 @@ function TaskRow({
   onDelete: () => void;
 }) {
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(todo.title);
   const pending = isPendingTodo(todo);
   const creator = shared ? actorLabel(todo.createdBy, meId) : null;
   const completer = shared && todo.completed ? actorLabel(todo.completedBy, meId) : null;
-
-  const commit = () => {
-    const parsed = todoTitleSchema.safeParse(draft);
-    if (parsed.success && parsed.data !== todo.title) onRename(parsed.data);
-    else setDraft(todo.title);
-    setEditing(false);
-  };
-
-  const handleKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") commit();
-    if (e.key === "Escape") {
-      setDraft(todo.title);
-      setEditing(false);
-    }
-  };
 
   const added = new Date(todo.createdAt).toLocaleDateString(undefined, {
     month: "short",
@@ -477,47 +483,38 @@ function TaskRow({
         />
       </td>
       <td className="px-3 py-3">
-        {editing ? (
-          <input
-            className="w-full rounded-md border border-brand-500 px-2 py-1 text-sm outline-none ring-2 ring-brand-500/20"
-            autoFocus
-            value={draft}
-            maxLength={200}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={commit}
-            onKeyDown={handleKey}
-          />
-        ) : (
-          <div>
-            <span
-              className={`wrap-anywhere ${todo.completed ? "text-slate-400 line-through" : "text-slate-800"}`}
-              onDoubleClick={() => !pending && setEditing(true)}
-              title="Double-click to edit"
-            >
-              {todo.title}
+        <div>
+          <span
+            className={`wrap-anywhere ${todo.completed ? "text-slate-400 line-through" : "text-slate-800"}`}
+            onDoubleClick={() => !pending && setEditing(true)}
+            title="Double-click to edit"
+          >
+            {todo.title}
+          </span>
+          {isNew && (
+            <span className="ml-2 rounded-full bg-brand-500/15 px-2 py-0.5 align-middle font-mono text-[10px] tracking-wider text-brand-700 uppercase">
+              New
             </span>
-            {isNew && (
-              <span className="ml-2 rounded-full bg-brand-500/15 px-2 py-0.5 align-middle font-mono text-[10px] tracking-wider text-brand-700 uppercase">
-                New
+          )}
+          {creator && (
+            <div className="mt-0.5 hidden items-center gap-1.5 text-xs text-slate-400 md:flex">
+              <Avatar name={todo.createdBy!.name} />
+              added by {creator}
+            </div>
+          )}
+          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-slate-400 md:hidden">
+            {creator && (
+              <span className="inline-flex items-center gap-1.5">
+                <Avatar name={todo.createdBy!.name} />
+                {creator}
               </span>
             )}
-            {creator && (
-              <div className="mt-0.5 hidden items-center gap-1.5 text-xs text-slate-400 md:flex">
-                <Avatar name={todo.createdBy!.name} />
-                added by {creator}
-              </div>
-            )}
-            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-slate-400 md:hidden">
-              {creator && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Avatar name={todo.createdBy!.name} />
-                  {creator}
-                </span>
-              )}
-              <span>{creator && "· "}{added}</span>
-              {completer && <span>· done by {completer}</span>}
-            </div>
+            <span>{creator && "· "}{added}</span>
+            {completer && <span>· done by {completer}</span>}
           </div>
+        </div>
+        {editing && (
+          <EditTaskDialog title={todo.title} onSave={onRename} onClose={() => setEditing(false)} />
         )}
       </td>
       <td className="hidden px-3 py-3 md:table-cell">
@@ -582,7 +579,7 @@ function CheckCircleIcon() {
   );
 }
 
-function PencilIcon() {
+export function PencilIcon() {
   return (
     <svg className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />

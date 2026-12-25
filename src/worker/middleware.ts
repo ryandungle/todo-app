@@ -23,6 +23,16 @@ export const requireSession = createMiddleware<Env>(async (c, next) => {
   await next();
 });
 
+/** Admin-only routes. Anyone else, signed in or not, gets a plain 404 so the routes stay invisible. */
+export const requireAdmin = createMiddleware<Env>(async (c, next) => {
+  const { auth, drizzle } = getAuth(c.env);
+  const session = await auth.api.getSession({ headers: c.req.raw.headers });
+  if (session?.user.role !== "admin") return c.json({ error: "Not found" }, 404);
+  c.set("db", drizzle);
+  c.set("session", session);
+  await next();
+});
+
 /** Loads the list from the `:listId` param and checks the caller is a member (optionally with a given role). */
 export const requireList = (role?: MemberRole) =>
   createMiddleware<Env>(async (c, next) => {

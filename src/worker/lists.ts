@@ -9,6 +9,7 @@ import {
   createTodoSchema,
   mergeListsSchema,
   moveTodoSchema,
+  transferListSchema,
   updateListSchema,
   updateTodoSchema,
   type Collaborators,
@@ -107,6 +108,20 @@ export function newListWithTodos(db: Db, userId: string, name: string, titles: r
   };
 }
 
+/** The 403 message when `userId` already owns as many lists as their quota allows, else null. Only owned lists count. */
+async function listQuotaError(db: Db, userId: string): Promise<string | null> {
+  const [row] = await db
+    .select({
+      quota: user.listQuota,
+      owned: sql<number>`(SELECT count(*) FROM ${list} WHERE ${list.ownerId} = ${userId})`,
+    })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  if (!row || row.owned < row.quota) return null;
+  return `You've reached your limit of ${row.quota} ${row.quota === 1 ? "list" : "lists"}. Delete one or ask the admin for more.`;
+}
+
 /** Creates a list and fills it with todos in one atomic batch. */
 export async function createListWithTodos(db: Db, userId: string, name: string, titles: readonly string[]) {
   const { created, statements } = newListWithTodos(db, userId, name, titles);
@@ -178,14 +193,20 @@ export const lists = new Hono<Env>()
   })
   // Creates a list and fills it with todos in one atomic batch.
   .post("/with-todos", zValidator("json", createListWithTodosSchema), async (c) => {
+    const db = c.get("db");
+    const userId = c.get("session").user.id;
     const { name, titles } = c.req.valid("json");
-    const created = await createListWithTodos(c.get("db"), c.get("session").user.id, name, titles);
+    const quotaError = await listQuotaError(db, userId);
+    if (quotaError) return c.json({ error: quotaError }, 403);
+    const created = await createListWithTodos(db, userId, name, titles);
     return c.json(created, 201);
   })
   .post("/", zValidator("json", createListSchema), async (c) => {
     const db = c.get("db");
     const userId = c.get("session").user.id;
     const { name } = c.req.valid("json");
+    const quotaError = await listQuotaError(db, userId);
+    if (quotaError) return c.json({ error: quotaError }, 403);
     const { created, statements } = newList(db, userId, name);
     await db.batch(statements);
     return c.json(created, 201);
@@ -257,6 +278,66 @@ export const lists = new Hono<Env>()
       deletedLists: sourceListIds,
     };
     return c.json(result);
+  })
+
+  // Hands the list to an existing member. The caller stays on as an editor, so there is always exactly one owner.
+  .post("/:listId/transfer", requireList("owner"), zValidator("json", transferListSchema), async (c) => {
+    const db = c.get("db");
+    const listId = c.get("list").id;
+    const me = c.get("session").user.id;
+    const { userId } = c.req.valid("json");
+    if (userId === me) return c.json({ error: "You already own this list." }, 400);
+
+    const [target] = await db
+      .select({ userId: listMember.userId })
+      .from(listMember)
+      .where(and(eq(listMember.listId, listId), eq(listMember.userId, userId)))
+      .limit(1);
+    if (!target) return c.json({ error: "That person is not a member of this list." }, 404);
+
+    // Each statement only fires if the previous one took effect, so a stale request (caller no longer
+    // owner, target gone, or a concurrent transfer won) changes zero rows instead of leaving 0 or 2 owners.
+    const results = await db.batch([
+      db
+        .update(listMember)
+        .set({ role: "owner" })
+        .where(
+          and(
+            eq(listMember.listId, listId),
+            eq(listMember.userId, userId),
+            sql`EXISTS (SELECT 1 FROM ${list} WHERE ${list.id} = ${listId} AND ${list.ownerId} = ${me})`,
+          ),
+        ),
+      db
+        .update(list)
+        .set({ ownerId: userId })
+        .where(
+          and(
+            eq(list.id, listId),
+            eq(list.ownerId, me),
+            sql`EXISTS (SELECT 1 FROM ${listMember} WHERE ${listMember.listId} = ${listId} AND ${listMember.userId} = ${userId} AND ${listMember.role} = 'owner')`,
+          ),
+        ),
+      db
+        .update(listMember)
+        .set({ role: "editor" })
+        .where(
+          and(
+            eq(listMember.listId, listId),
+            eq(listMember.userId, me),
+            sql`(SELECT ${list.ownerId} FROM ${list} WHERE ${list.id} = ${listId}) = ${userId}`,
+          ),
+        ),
+    ]);
+    // D1 reports rows changed per statement; the ownerId move is the one that must have happened.
+    const moved = (results[1] as unknown as { meta: { changes: number } }).meta.changes;
+    if (moved !== 1) {
+      return c.json({ error: "The list changed while transferring. Reload and try again." }, 409);
+    }
+
+    notifyRoom(c.env, c.executionCtx, { type: "members", listId });
+    notifyRoom(c.env, c.executionCtx, { type: "list", listId });
+    return c.json({ ok: true });
   })
 
   // Marks the list as seen by the caller now (clears their "N new" badge). No broadcast: it only affects the caller.

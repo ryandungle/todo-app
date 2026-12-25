@@ -7,7 +7,7 @@ import { addPasskey, KeyIcon, shortDate, usePasskeys } from "./passkeys";
 import { ErrorBox, Field, inputClass, issuesToErrors, primaryButton, SuccessBox } from "./ui";
 import type { AuthUser } from "./useAuth";
 
-type Props = { user: AuthUser & { emailVerified: boolean }; onClose: () => void };
+type Props = { user: AuthUser & { emailVerified: boolean }; onClose: () => void; onOpenAdmin: () => void };
 type Errors = Partial<Record<"currentPassword" | "newPassword" | "confirm", string>>;
 
 const providerLabel: Record<string, string> = {
@@ -15,7 +15,7 @@ const providerLabel: Record<string, string> = {
   google: "Google",
 };
 
-export function AccountPanel({ user, onClose }: Props) {
+export function AccountPanel({ user, onClose, onOpenAdmin }: Props) {
   const queryClient = useQueryClient();
   const accounts = useQuery({
     queryKey: ["accounts"],
@@ -214,7 +214,19 @@ export function AccountPanel({ user, onClose }: Props) {
           </section>
         </div>
 
-        <div className="flex justify-end border-t border-line bg-slate-50/60 px-6 py-3">
+        <div className="flex items-center justify-end gap-3 border-t border-line bg-slate-50/60 px-6 py-3">
+          {user.role === "admin" && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenAdmin();
+                onClose();
+              }}
+              className="mr-auto inline-flex min-h-10 items-center text-sm font-medium text-brand-600 hover:underline"
+            >
+              Admin
+            </button>
+          )}
           <button
             onClick={onClose}
             className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:border-slate-300"
