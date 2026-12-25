@@ -214,6 +214,22 @@ describe("merge", () => {
     expect(await count("todos WHERE list_id = ?", target)).toBe(6);
   });
 
+  it("spares a duplicate that is moved to another list mid-merge", async () => {
+    const owner = await createUser();
+    const [target, source, elsewhere] = [await createList(owner), await createList(owner), await createList(owner)];
+    await createTodo(target, "Milk");
+    const duplicate = await createTodo(source, "Milk");
+    const alsoDuplicate = await createTodo(source, "Milk");
+    const racing = raceBefore(/^update "todos"/i, () =>
+      send(owner, "POST", `/lists/${source}/todos/${duplicate}/move`, { body: { toListId: elsewhere } }),
+    );
+    const res = await send(owner, "POST", `/lists/${target}/merge`, { body: { sourceListIds: [source] }, db: racing });
+    expect(res.status).toBe(200);
+    expect(await count("todos WHERE id = ? AND list_id = ?", duplicate, elsewhere)).toBe(1);
+    expect(await count("todos WHERE id = ?", alsoDuplicate)).toBe(0);
+    expect(await count("todos WHERE list_id = ?", target)).toBe(1);
+  });
+
   it("refuses source lists the caller does not own, even as a member", async () => {
     const [owner, other] = await Promise.all([createUser(), createUser()]);
     const [target, mine, notMine] = [await createList(owner), await createList(owner), await createList(other, [owner])];
@@ -250,6 +266,16 @@ describe("races that used to be 500s", () => {
       Array(5).fill({ status: 409, body: { error: "Already a member" } }),
     );
     expect(await count("list_member WHERE list_id = ? AND user_id = ?", listId, target.id)).toBe(1);
+  });
+
+  it("moving a todo to a list deleted mid-request gives 404 and leaves it where it was", async () => {
+    const owner = await createUser();
+    const [from, to] = [await createList(owner), await createList(owner)];
+    const todoId = await createTodo(from);
+    const racing = raceBefore(/^update "todos"/i, () => db.prepare("DELETE FROM list WHERE id = ?").bind(to).run());
+    const res = await send(owner, "POST", `/lists/${from}/todos/${todoId}/move`, { body: { toListId: to }, db: racing });
+    expect(res).toEqual({ status: 404, body: { error: "Not found" } });
+    expect(await count("todos WHERE id = ? AND list_id = ?", todoId, from)).toBe(1);
   });
 
   // The trigger fires inside the route's UPDATE, so the todo is gone before the route reads it back.

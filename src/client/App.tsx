@@ -6,6 +6,8 @@ import { AuthPage } from "./AuthPage";
 import { DashboardView } from "./DashboardView";
 import { ResetPasswordPage } from "./ResetPasswordPage";
 import { Header } from "./Header";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { FailuresProvider, useFailures } from "./failures";
 import { useLists } from "./hooks";
 import { ListsView } from "./ListsView";
 import { MasterListView } from "./MasterListView";
@@ -13,7 +15,9 @@ import { PasskeyNudge } from "./PasskeyNudge";
 import { SharePanel } from "./SharePanel";
 import { Sidebar, type View } from "./Sidebar";
 import { saveFilter } from "./TaskTable";
+import { useUnsavedWrites } from "./todoSync";
 import { useAuth, type AuthUser } from "./useAuth";
+import { RoomSubscriber, type RoomStatus } from "./useListRoom";
 
 const SELECTED_KEY = "taskflow:selectedList";
 const VIEW_KEY = "taskflow:view";
@@ -46,10 +50,46 @@ export function App() {
 
   if (auth.status === "signed-out") return <AuthPage />;
 
-  return <Shell user={auth.user} onSignOut={auth.signOut} />;
+  return (
+    <FailuresProvider>
+      <Shell user={auth.user} onSignOut={auth.signOut} />
+    </FailuresProvider>
+  );
 }
 
-function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
+/** Longest sign-out waits for unsaved changes before asking what to do with them. */
+const SIGN_OUT_PATIENCE = 10_000;
+
+/** Signing out drops the queue, so it first lets my todo writes finish, and asks when they won't. */
+function useSignOut(unsaved: number, onSignOut: () => Promise<void>) {
+  const { run } = useFailures();
+  const [signingOut, setSigningOut] = useState(false);
+  const [askToDiscard, setAskToDiscard] = useState(false);
+  const saved = unsaved === 0;
+
+  useEffect(() => {
+    if (!signingOut) return;
+    if (saved) {
+      setAskToDiscard(false);
+      void run("sign-out", "Couldn't sign out", onSignOut).then(() => setSigningOut(false));
+      return;
+    }
+    const timer = setTimeout(() => setAskToDiscard(true), SIGN_OUT_PATIENCE);
+    return () => clearTimeout(timer);
+  }, [signingOut, saved, run, onSignOut]);
+
+  return {
+    signingOut,
+    askToDiscard,
+    start: () => setSigningOut(true),
+    stay: () => {
+      setSigningOut(false);
+      setAskToDiscard(false);
+    },
+  };
+}
+
+function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => Promise<void> }) {
   const { lists, isPending, error, actions } = useLists();
   const [storedView, setView] = usePersisted<View>(VIEW_KEY, "dashboard");
   const isAdmin = user.role === "admin";
@@ -64,11 +104,39 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
   }, [isAdmin, setView]);
   const [selectedId, selectList] = usePersisted<string>(SELECTED_KEY, null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [sharing, setSharing] = useState(false);
+  const [sharingId, setSharingId] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
 
   // A stale stored id (list deleted, left, or first visit) silently falls back to the first list.
   const selected: List | null = lists.find((l) => l.id === selectedId) ?? lists[0] ?? null;
+
+  // The Share panel belongs to the list it was opened for, never to the fallback above. If that list goes, so does it.
+  const sharing = lists.find((l) => l.id === sharingId) ?? null;
+  const sharingGone = sharingId !== null && !sharing;
+  useEffect(() => {
+    if (sharingGone) setSharingId(null);
+  }, [sharingGone]);
+
+  // One socket per list for the whole app, so switching views never reconnects.
+  const [roomStatuses, setRoomStatuses] = useState<Record<string, RoomStatus>>({});
+  const handleRoomStatus = useCallback((listId: string, status: RoomStatus) => {
+    setRoomStatuses((prev) => (prev[listId] === status ? prev : { ...prev, [listId]: status }));
+  }, []);
+
+  const { run } = useFailures();
+  const renameList = (list: List, name: string) =>
+    run(`rename:${list.id}`, `Couldn't rename ${list.name} to “${name}”`, () => actions.rename(list, name));
+
+  const unsaved = useUnsavedWrites();
+  const signOut = useSignOut(unsaved, onSignOut);
+  // Queued writes live only in this tab, so closing or reloading it would lose them.
+  const hasUnsaved = unsaved > 0;
+  useEffect(() => {
+    if (!hasUnsaved) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasUnsaved]);
 
   const openList = (id: string) => {
     selectList(id);
@@ -89,12 +157,16 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
 
   return (
     <div className="flex h-dvh overflow-hidden">
+      {lists.map((l) => (
+        <RoomSubscriber key={l.id} listId={l.id} onStatus={handleRoomStatus} />
+      ))}
       <Sidebar
         view={view}
         onNavigate={setView}
         listCount={lists.length}
         user={user}
-        onSignOut={onSignOut}
+        onSignOut={signOut.start}
+        signingOut={signOut.signingOut}
         onOpenAccount={() => setAccountOpen(true)}
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
@@ -133,8 +205,9 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
                 onSelect={selectList}
                 onCreate={handleCreate}
                 limitMessage={limitMessage}
-                onShare={() => setSharing(true)}
-                onRename={actions.rename}
+                roomStatuses={roomStatuses}
+                onShare={(list) => setSharingId(list.id)}
+                onRename={renameList}
                 onDelete={actions.remove}
                 onLeave={(list) => actions.leave(list, user.id)}
               />
@@ -143,22 +216,35 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => void }) {
             ) : view === "users" ? (
               <AdminView me={user} />
             ) : (
-              <DashboardView lists={lists} />
+              <DashboardView lists={lists} roomStatuses={roomStatuses} />
             )}
           </div>
         </main>
       </div>
 
+      {signOut.askToDiscard && (
+        <ConfirmDialog
+          title="Sign out without saving?"
+          confirmLabel="Sign out anyway"
+          onConfirm={onSignOut}
+          onCancel={signOut.stay}
+        >
+          {unsaved === 1 ? "1 change hasn't" : `${unsaved} changes haven't`} reached the server yet. Signing out now may
+          lose {unsaved === 1 ? "it" : "them"}.
+        </ConfirmDialog>
+      )}
+
       {accountOpen && <AccountPanel user={user} onClose={() => setAccountOpen(false)} onOpenAdmin={() => setView("users")} />}
 
-      {sharing && selected && (
+      {sharing && (
         <SharePanel
-          list={selected}
+          key={sharing.id}
+          list={sharing}
           currentUserId={user.id}
-          onClose={() => setSharing(false)}
-          onRename={(name) => actions.rename(selected, name)}
-          onDelete={() => actions.remove(selected)}
-          onLeave={() => actions.leave(selected, user.id)}
+          onClose={() => setSharingId(null)}
+          onRename={(name) => renameList(sharing, name)}
+          onDelete={() => actions.remove(sharing)}
+          onLeave={() => actions.leave(sharing, user.id)}
         />
       )}
     </div>

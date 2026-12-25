@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { signOut, useSession } from "./auth-client";
 import { LAST_SIGN_IN_KEY } from "./passkeys";
 
@@ -17,7 +17,7 @@ type AuthState =
   | { status: "signed-out"; user: null }
   | { status: "signed-in"; user: AuthUser };
 
-export function useAuth(): AuthState & { signOut: () => void } {
+export function useAuth(): AuthState & { signOut: () => Promise<void> } {
   const session = useSession();
   const queryClient = useQueryClient();
   const user = session.data?.user ?? null;
@@ -29,6 +29,8 @@ export function useAuth(): AuthState & { signOut: () => void } {
   useEffect(() => {
     if (!session.isPending && !user) {
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "config" });
+      // Writes still queued must not go out later, under whoever signs in next.
+      queryClient.getMutationCache().clear();
     }
   }, [session.isPending, user, queryClient]);
 
@@ -38,11 +40,11 @@ export function useAuth(): AuthState & { signOut: () => void } {
       ? { status: "signed-in" as const, user }
       : { status: "signed-out" as const, user: null };
 
-  return {
-    ...base,
-    signOut: () => {
-      localStorage.removeItem(LAST_SIGN_IN_KEY);
-      void signOut();
-    },
-  };
+  const endSession = useCallback(async () => {
+    const { error } = await signOut({ fetchOptions: { timeout: 15_000 } }).catch(() => ({ error: { message: "" } }));
+    if (error) throw new Error(error.message || "Couldn't reach the server.");
+    localStorage.removeItem(LAST_SIGN_IN_KEY);
+  }, []);
+
+  return { ...base, signOut: endSession };
 }

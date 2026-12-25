@@ -2,11 +2,13 @@ import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { listNameSchema, todoTitleSchema, type Actor, type List, type Todo } from "../shared/schemas";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { EditTaskDialog } from "./EditTaskDialog";
-import { isPendingTodo, useMarkSeen, useTodos } from "./hooks";
+import { FailureNote } from "./failures";
+import { addSpot, clearSpot, useMarkSeen, useTodoActions, useTodos } from "./hooks";
 import { listColor } from "./listColor";
 import { chevron, Menu } from "./Menu";
 import { MergeListsDialog } from "./MergeListsDialog";
 import { DuplicateNote, matchTodos, SuggestionList } from "./Suggestions";
+import { isPendingTodo } from "./todoCache";
 import type { Filter } from "./types";
 
 export const filterLabel: Record<Filter, string> = {
@@ -14,7 +16,7 @@ export const filterLabel: Record<Filter, string> = {
   active: "Active",
   completed: "Completed",
 };
-import { useListRoom, type RoomStatus } from "./useListRoom";
+import type { RoomStatus } from "./useListRoom";
 
 // The status filter is remembered per list. Storage may be blocked, so every access is guarded.
 const filterKey = (listId: string) => `taskflow:filter:${listId}`;
@@ -47,8 +49,9 @@ type Props = {
   me: Actor;
   /** Lets the caller focus "Add a task" (Lists filter: Enter on a single match). */
   addInputRef?: Ref<HTMLInputElement>;
+  roomStatus: RoomStatus;
   onShare: () => void;
-  onRename: (name: string) => void;
+  onRename: (name: string) => Promise<boolean>;
   onDelete: () => Promise<unknown>;
   onLeave: () => Promise<unknown>;
 };
@@ -66,7 +69,7 @@ function useIsNarrow() {
   return narrow;
 }
 
-export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onDelete, onLeave }: Props) {
+export function TaskTable({ list, lists, me, addInputRef, roomStatus, onShare, onRename, onDelete, onLeave }: Props) {
   const isOwner = list.role === "owner";
   const narrow = useIsNarrow();
   const [renaming, setRenaming] = useState(false);
@@ -81,10 +84,10 @@ export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onD
   const [inputFocused, setInputFocused] = useState(false);
   const [highlightId, setHighlightId] = useState<string | null>(null);
 
-  const { todos, isPending, isError, hasData, isFetching, error, counts, actions } = useTodos(list.id, me);
+  const { todos, isPending, isError, hasData, isFetching, error, counts } = useTodos(list.id);
+  const actions = useTodoActions(me);
   // Attribution only matters when more than one person can touch the list.
   const shared = list.memberCount > 1;
-  const roomStatus = useListRoom(list.id);
 
   // "This visit": my seen time when the list was opened. The markSeen calls below don't change it,
   // so rows others added since then stay highlighted until another list is picked (TaskTable is keyed by list).
@@ -120,18 +123,18 @@ export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onD
   };
 
   const reopen = (todo: Todo) => {
-    actions.toggle(todo);
+    actions.toggle(list.id, todo);
     jumpTo(todo);
   };
 
   const commitRename = () => {
     const parsed = listNameSchema.safeParse(nameDraft);
-    if (parsed.success && parsed.data !== list.name) onRename(parsed.data);
+    if (parsed.success && parsed.data !== list.name) void onRename(parsed.data);
     else setNameDraft(list.name);
     setRenaming(false);
   };
 
-  const handleAdd = (e: FormEvent) => {
+  const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
     if (exactActive) {
       jumpTo(exactActive);
@@ -146,7 +149,8 @@ export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onD
     setTitle("");
     // A new task is active, so the "completed" filter would hide it. Reveal it without persisting, like jumpTo.
     if (filter === "completed") setFilter("all");
-    actions.create(parsed.data);
+    // Not saved: give the text back, unless something new was typed meanwhile.
+    if (!(await actions.create(list.id, parsed.data))) setTitle((typed) => typed || parsed.data);
   };
 
   const visible = todos
@@ -192,6 +196,7 @@ export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onD
             {list.memberCount > 1 ? `${list.memberCount} members` : "just you"} · {counts.all}{" "}
             task{counts.all === 1 ? "" : "s"}
           </div>
+          <FailureNote at={`rename:${list.id}`} />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -218,7 +223,7 @@ export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onD
             )}
           </Menu>
           <button
-            onClick={actions.clearCompleted}
+            onClick={() => actions.clearCompleted(list)}
             disabled={counts.completed === 0}
             className="hidden sm:inline-flex rounded-lg border border-line bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:border-slate-300 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -241,7 +246,7 @@ export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onD
             align="right"
             items={[
               ...(narrow
-                ? [{ label: "Clear completed", icon: <CheckCircleIcon />, disabled: counts.completed === 0, onSelect: actions.clearCompleted }]
+                ? [{ label: "Clear completed", icon: <CheckCircleIcon />, disabled: counts.completed === 0, onSelect: () => actions.clearCompleted(list) }]
                 : []),
               ...(isOwner
                 ? [
@@ -290,6 +295,7 @@ export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onD
       {confirm === "delete" && (
         <ConfirmDialog
           title={`Delete “${list.name}”?`}
+          afterWritesTo={[list.id]}
           confirmLabel="Delete list"
           onConfirm={onDelete}
           onCancel={() => setConfirm(null)}
@@ -302,6 +308,7 @@ export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onD
       {confirm === "leave" && (
         <ConfirmDialog
           title={`Leave “${list.name}”?`}
+          afterWritesTo={[list.id]}
           confirmLabel="Leave list"
           onConfirm={onLeave}
           onCancel={() => setConfirm(null)}
@@ -352,6 +359,8 @@ export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onD
         </div>
 
         <DuplicateNote exactActive={exactActive} exactDone={exactDone} onReopen={reopen} />
+        <FailureNote at={addSpot(list.id)} named className="mt-2" />
+        <FailureNote at={clearSpot(list.id)} named className="mt-2" />
       </form>
 
       {(formError || error) && (
@@ -395,9 +404,9 @@ export function TaskTable({ list, lists, me, addInputRef, onShare, onRename, onD
                   meId={me.id}
                   highlighted={todo.id === highlightId}
                   isNew={isNew(todo)}
-                  onToggle={() => actions.toggle(todo)}
-                  onRename={(t) => actions.rename(todo, t)}
-                  onDelete={() => actions.remove(todo)}
+                  onToggle={() => actions.toggle(list.id, todo)}
+                  onRename={(t) => actions.rename(list.id, todo, t)}
+                  onDelete={() => actions.remove(list.id, todo)}
                 />
               ))
             )}
@@ -512,6 +521,7 @@ function TaskRow({
             <span>{creator && "· "}{added}</span>
             {completer && <span>· done by {completer}</span>}
           </div>
+          <FailureNote at={todo.id} />
         </div>
         {editing && (
           <EditTaskDialog title={todo.title} onSave={onRename} onClose={() => setEditing(false)} />

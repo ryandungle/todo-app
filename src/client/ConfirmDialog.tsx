@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useAfterWrites } from "./hooks";
 
 type Props = {
   title: string;
@@ -8,12 +9,17 @@ type Props = {
   onCancel: () => void;
   /** "brand" for a non-destructive confirm (amber icon, brand button). Defaults to "danger" (red). */
   tone?: "danger" | "brand";
+  /** Lists the action is about: it waits for my queued todo writes to them. Cancelling meanwhile calls it off. */
+  afterWritesTo?: string[];
 };
 
-export function ConfirmDialog({ title, children, confirmLabel, onConfirm, onCancel, tone = "danger" }: Props) {
+const NO_LISTS: string[] = [];
+
+export function ConfirmDialog({ title, children, confirmLabel, onConfirm, onCancel, tone = "danger", afterWritesTo = NO_LISTS }: Props) {
   const brand = tone === "brand";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { waiting, afterWrites } = useAfterWrites();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
@@ -25,7 +31,7 @@ export function ConfirmDialog({ title, children, confirmLabel, onConfirm, onCanc
     setBusy(true);
     setError(null);
     try {
-      await onConfirm();
+      await afterWrites(afterWritesTo, onConfirm);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
       setBusy(false);
@@ -62,7 +68,7 @@ export function ConfirmDialog({ title, children, confirmLabel, onConfirm, onCanc
           <button
             type="button"
             onClick={onCancel}
-            disabled={busy}
+            disabled={busy && !waiting}
             className="rounded-lg border border-line bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:border-slate-300"
           >
             Cancel
@@ -76,7 +82,7 @@ export function ConfirmDialog({ title, children, confirmLabel, onConfirm, onCanc
               brand ? "bg-brand-600 hover:bg-brand-500" : "bg-red-600 hover:bg-red-500"
             }`}
           >
-            {busy ? "Please wait…" : confirmLabel}
+            {waiting ? "Saving changes…" : busy ? "Please wait…" : confirmLabel}
           </button>
         </div>
       </div>

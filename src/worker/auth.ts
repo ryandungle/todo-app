@@ -8,7 +8,7 @@ import { and, eq, sql, type AnyColumn } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { MAX_NAME_LENGTH } from "../shared/schemas";
 import { emailTemplates, sendEmail } from "./email";
-import { logError } from "./log";
+import { logAuth, logError } from "./log";
 import { closeSockets, notifyRoom } from "./middleware";
 import type { ListRoom } from "./room";
 import * as schema from "./schema";
@@ -98,6 +98,10 @@ export function createAuth(env: Bindings, db: Db) {
   return betterAuth({
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
+    // Both keep the values of a failed query out of the logs. The router prints unexpected errors itself, past the
+    // logger, so those are thrown to app.onError instead. Refusals (APIError) still become their usual response.
+    logger: { log: logAuth },
+    onAPIError: { throw: true },
     database: drizzleAdapter(db, { provider: "sqlite", schema }),
     emailAndPassword: {
       enabled: true,

@@ -29,7 +29,27 @@ import {
 import type { ApiType } from "../worker/index";
 import { authClient } from "./auth-client";
 
-const client = hc<ApiType>("/");
+const REQUEST_TIMEOUT = 15_000;
+
+/** No usable answer: the request may or may not have taken effect. */
+export class UncertainError extends Error {}
+
+/** `fetch` that gives up after a while, body included, so one stuck request can't hold up everything behind it. */
+const fetchWithTimeout: typeof fetch = async (input, init) => {
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT);
+  const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  try {
+    const res = await fetch(input, { ...init, signal });
+    return new Response(res.status === 204 ? null : await res.text(), res);
+  } catch (err) {
+    if (init?.signal?.aborted) throw err;
+    if (!timeout.aborted) throw new UncertainError("Couldn't reach the server.");
+    const isRead = (init?.method ?? "GET") === "GET";
+    throw new UncertainError(`The server took too long to answer${isRead ? "" : ", so this may not have been saved"}.`);
+  }
+};
+
+const client = hc<ApiType>("/", { fetch: fetchWithTimeout });
 
 async function fail(res: { status: number; json(): Promise<unknown> }, fallback: string): Promise<never> {
   // Session gone (signed out elsewhere, banned): refetch it so useAuth drops to the sign-in page.
@@ -39,7 +59,7 @@ async function fail(res: { status: number; json(): Promise<unknown> }, fallback:
     body && typeof body === "object" && "error" in body && typeof body.error === "string"
       ? body.error
       : fallback;
-  throw new Error(message);
+  throw res.status >= 500 ? new UncertainError(message) : new Error(message);
 }
 
 export const api = {
@@ -141,8 +161,8 @@ export const api = {
   },
 
   todos: {
-    async list(listId: string): Promise<Todo[]> {
-      const res = await client.api.lists[":listId"].todos.$get({ param: { listId } });
+    async list(listId: string, signal?: AbortSignal): Promise<Todo[]> {
+      const res = await client.api.lists[":listId"].todos.$get({ param: { listId } }, { init: { signal } });
       if (!res.ok) return fail(res, "Failed to load todos");
       return todoListSchema.parse(await res.json());
     },

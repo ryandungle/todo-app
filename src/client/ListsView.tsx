@@ -5,9 +5,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { useOverview } from "./hooks";
 import { ListAccordion } from "./ListAccordion";
 import { TaskTable } from "./TaskTable";
-import { RoomSubscriber } from "./useListRoom";
-
-const ignoreStatus = () => {};
+import type { RoomStatus } from "./useListRoom";
 
 type Props = {
   lists: List[];
@@ -18,8 +16,9 @@ type Props = {
   onSelect: (id: string) => void;
   onCreate: (name: string) => Promise<unknown>;
   limitMessage: string | null;
-  onShare: () => void;
-  onRename: (list: List, name: string) => void;
+  roomStatuses: Record<string, RoomStatus>;
+  onShare: (list: List) => void;
+  onRename: (list: List, name: string) => Promise<boolean>;
   onDelete: (list: List) => Promise<unknown>;
   onLeave: (list: List) => Promise<unknown>;
 };
@@ -32,6 +31,7 @@ export function ListsView({
   onSelect,
   onCreate,
   limitMessage,
+  roomStatuses,
   onShare,
   onRename,
   onDelete,
@@ -50,10 +50,6 @@ export function ListsView({
 
   return (
     <div className="space-y-5">
-      {/* Every list's room stays open so "N new" badges update live. */}
-      {lists.map((l) => (
-        <RoomSubscriber key={l.id} listId={l.id} onStatus={ignoreStatus} />
-      ))}
       {lists.length === 0 ? (
         <p className="py-20 text-center text-sm text-slate-400">
           No lists yet. Use “New list” above to create one.
@@ -78,7 +74,8 @@ export function ListsView({
               lists={lists}
               me={me}
               addInputRef={addInputRef}
-              onShare={onShare}
+              roomStatus={roomStatuses[selected.id] ?? "connecting"}
+              onShare={() => onShare(selected)}
               onRename={(name) => onRename(selected, name)}
               onDelete={() => onDelete(selected)}
               onLeave={() => onLeave(selected)}
@@ -92,6 +89,7 @@ export function ListsView({
           <ConfirmDialog
             title={`Delete “${removing.name}”?`}
             confirmLabel="Delete list"
+            afterWritesTo={[removing.id]}
             onConfirm={() => onDelete(removing).then(() => setRemoving(null))}
             onCancel={() => setRemoving(null)}
           >
@@ -106,6 +104,7 @@ export function ListsView({
           <ConfirmDialog
             title={`Leave “${removing.name}”?`}
             confirmLabel="Leave list"
+            afterWritesTo={[removing.id]}
             onConfirm={() => onLeave(removing).then(() => setRemoving(null))}
             onCancel={() => setRemoving(null)}
           >

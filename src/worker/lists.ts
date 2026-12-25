@@ -68,13 +68,13 @@ const toTodo = (row: TodoRow): Todo & { listId: string } => ({
 
 /** D1 allows at most 100 bound parameters per statement and a todo row binds 6, so bulk inserts are chunked. */
 const TODO_ROWS_PER_INSERT = 16;
-/** Ids per `IN (...)` delete, under the same 100-parameter limit with room for merge's ownership check (22). */
+/** Ids per `IN (...)` delete, under the same 100-parameter limit with room for merge's own checks (24). */
 const IDS_PER_DELETE = 70;
 
 const chunk = <T>(items: readonly T[], size: number): T[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
 
-/** For inserts into a list that may just have been deleted: turns the foreign key failure into null. */
+/** For writes that put a row in a list that may just have been deleted: turns the foreign key failure into null. */
 function nullIfListGone(err: unknown): null {
   const cause = err instanceof DrizzleQueryError ? err.cause : err;
   if (String(cause).includes("FOREIGN KEY constraint failed")) return null;
@@ -272,7 +272,8 @@ export const lists = new Hono<Env>()
         .set({ listId: targetId })
         .where(and(inArray(todos.listId, sourceListIds), stillOwnsAll)),
       ...chunk(plan.removeIds, IDS_PER_DELETE).map((ids) =>
-        db.delete(todos).where(and(inArray(todos.id, ids), stillOwnsAll)),
+        // The update above put them all in the target. One that isn't there was moved to another list just before.
+        db.delete(todos).where(and(inArray(todos.id, ids), eq(todos.listId, targetId), stillOwnsAll)),
       ),
       db.delete(listMember).where(and(inArray(listMember.listId, sourceListIds), stillOwnsAll)),
       // Last, because it removes the rows the other statements check.
@@ -507,8 +508,9 @@ export const lists = new Hono<Env>()
         .update(todos)
         .set({ listId: toListId })
         .where(and(eq(todos.id, todoId), eq(todos.listId, listId)))
-        .returning({ id: todos.id });
-      if (moved.length === 0) return c.json({ error: "Not found" }, 404);
+        .returning({ id: todos.id })
+        .catch(nullIfListGone);
+      if (!moved?.length) return c.json({ error: "Not found" }, 404);
 
       notifyRoom(c.env, c.executionCtx, { type: "todos", listId });
       notifyRoom(c.env, c.executionCtx, { type: "todos", listId: toListId });

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { count, createList, createTodo, createUser, db, raceBefore, send } from "./helpers";
+import { count, createList, createTodo, createUser, db, raceBefore, request, send } from "./helpers";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -46,15 +46,16 @@ it("logs unexpected errors and hides them behind a generic 500", async () => {
   expect(log.mock.calls.flat().map(String).join(" ")).toContain("secret detail");
 });
 
-/** Everything written to the console, with errors expanded the way Workers logs print them. */
+/** A value the way the console prints it: an error with its stack, its own fields and its causes. */
+const printed = (value: unknown): string => {
+  if (value instanceof Error) {
+    return [value.stack, value.message, JSON.stringify(value), value.cause ? printed(value.cause) : ""].join(" ");
+  }
+  return typeof value === "string" ? value : JSON.stringify(value);
+};
+
 const logged = (...spies: { mock: { calls: unknown[][] } }[]) =>
-  spies
-    .flatMap((spy) => spy.mock.calls.flat())
-    .map((value) => {
-      if (value instanceof Error) return `${value.stack} ${value.message} ${String(value.cause)}`;
-      return typeof value === "string" ? value : JSON.stringify(value);
-    })
-    .join("\n");
+  spies.flatMap((spy) => spy.mock.calls.flat().map(printed)).join("\n");
 
 it("logs a failed query without its parameters", async () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -90,4 +91,71 @@ it("leaves Better Auth's own error responses alone", async () => {
   const res = await send(null, "POST", "/auth/sign-in/email", { body: {} });
   expect(res.status).toBe(400);
   expect(res.body).toMatchObject({ code: "VALIDATION_ERROR", message: expect.any(String) });
+});
+
+const PASSWORD = "a-long-enough-password";
+const signUp = (email: string, database?: D1Database) =>
+  send(null, "POST", "/auth/sign-up/email", { body: { email, name: "Secret Name", password: PASSWORD }, db: database });
+
+/** Runs a Google sign-in for `email`, with `database` used for the callback. */
+async function googleCallback(email: string, database: D1Database) {
+  const start = await request(null, "POST", "/auth/sign-in/social", { body: { provider: "google", callbackURL: "/" } });
+  const { url } = (await start.json()) as { url: string };
+  const cookie = start.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+  const part = (value: unknown) => btoa(JSON.stringify(value)).replace(/=+$/, "");
+  const idToken = `${part({ alg: "RS256" })}.${part({ sub: email, email, email_verified: true, name: "Secret Name" })}.s`;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    Response.json({ access_token: "google-access-token", id_token: idToken, token_type: "Bearer" }),
+  );
+  const path = `/auth/callback/google?code=c&state=${new URL(url).searchParams.get("state")}`;
+  return send(null, "GET", path, { headers: { Cookie: cookie }, db: database });
+}
+
+type Failure = [name: string, query: RegExp, run: (email: string, database: D1Database) => Promise<{ status: number }>, status: number];
+
+it.each<Failure>([
+  ["saving a new password", /^insert into "account"/i, signUp, 500],
+  ["creating a user", /^insert into "user"/i, signUp, 422],
+  ["creating a session", /^insert into "session"/i, signUp, 500],
+  [
+    "looking up an email at sign-in",
+    /from "user"/i,
+    (email, database) =>
+      send(null, "POST", "/auth/sign-in/email", { body: { email, password: PASSWORD }, db: database }),
+    500,
+  ],
+  ["looking up a Google account", /from "account"/i, googleCallback, 302],
+  ["saving Google tokens", /^insert into "account"/i, googleCallback, 302],
+  [
+    "looking up a magic link",
+    /"verification"/i,
+    (email, database) => send(null, "GET", `/auth/magic-link/verify?token=${email}&callbackURL=/`, { db: database }),
+    500,
+  ],
+])("Better Auth logs no values when %s fails", async (_name, query, run, status) => {
+  const spies = (["error", "warn", "info", "log", "debug"] as const).map((m) =>
+    vi.spyOn(console, m).mockImplementation(() => undefined),
+  );
+  const email = `secret-${crypto.randomUUID()}@example.test`;
+  const failing = raceBefore(query, () => Promise.reject(new Error("disk on fire")));
+  const res = await run(email, failing);
+  const output = logged(...spies.slice(0, 3));
+  vi.restoreAllMocks();
+
+  expect(res.status).toBe(status);
+  expect(output).toContain("disk on fire");
+  for (const secret of ["params", email, "Secret Name", "google-access-token"]) expect(output).not.toContain(secret);
+});
+
+it.each([
+  ["/lists", { error: "Something went wrong" }],
+  ["/auth/get-session", { code: "FAILED_TO_GET_SESSION", message: "Failed to get session" }],
+])("GET %s logs no session token when the session lookup fails", async (path, body) => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const user = await createUser();
+  const token = user.cookie.split("=")[1]!.split(".")[0]!;
+  const failing = raceBefore(/from "session"/i, () => Promise.reject(new Error("disk on fire")));
+  expect(await send(user, "GET", path, { db: failing })).toEqual({ status: 500, body });
+  expect(logged(log)).toContain("disk on fire");
+  expect(logged(log)).not.toContain(token);
 });

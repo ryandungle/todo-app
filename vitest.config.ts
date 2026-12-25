@@ -33,6 +33,8 @@ export default defineConfig({
         ],
         test: { name: "worker", include: ["test/worker/*.test.ts"], setupFiles: ["test/worker/setup.ts"] },
       },
+      // The client's cache rules. No DOM and no Worker, so plain Node.
+      { test: { name: "client", include: ["test/client/*.test.ts"] } },
       // Runs the deploy guard against throwaway git repos, so it needs Node rather than workerd.
       { test: { name: "deploy", include: ["test/deploy.test.mjs"] } },
     ],

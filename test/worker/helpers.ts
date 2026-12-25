@@ -31,7 +31,18 @@ export async function createUser({ role = null, quota = 5 }: { role?: string | n
   return { id, email, cookie: signed.split(";")[0]! };
 }
 
-type SendOptions = { body?: unknown; rawBody?: string; db?: D1Database; rooms?: Bindings["LIST_ROOM"]; headers?: Record<string, string> };
+type SendOptions = {
+  body?: unknown;
+  rawBody?: string;
+  db?: D1Database;
+  rooms?: Bindings["LIST_ROOM"];
+  /** Other bindings to override. Better Auth is built once per database object, so pass `db: ownDb()` with these. */
+  env?: Partial<Bindings>;
+  headers?: Record<string, string>;
+};
+
+/** The same database behind a new object. */
+export const ownDb = () => raceBefore(/^$/, async () => undefined);
 
 /** Sends a request through the real Worker entry point as `user` (null = signed out). */
 export async function request(user: TestUser | null, method: string, path: string, options: SendOptions = {}) {
@@ -47,7 +58,7 @@ export async function request(user: TestUser | null, method: string, path: strin
     },
     body,
   }) as Parameters<typeof worker.fetch>[0];
-  const res = await worker.fetch(req, { ...bindings, DB: options.db ?? db, LIST_ROOM: options.rooms ?? bindings.LIST_ROOM }, ctx);
+  const res = await worker.fetch(req, { ...bindings, ...options.env, DB: options.db ?? db, LIST_ROOM: options.rooms ?? bindings.LIST_ROOM }, ctx);
   await waitOnExecutionContext(ctx);
   return res;
 }

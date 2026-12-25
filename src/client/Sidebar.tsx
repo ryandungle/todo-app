@@ -6,6 +6,8 @@ type Props = {
   listCount: number;
   user: { name: string; email: string; role?: string | null };
   onSignOut: () => void;
+  /** Waiting for unsaved changes, then for the server. */
+  signingOut: boolean;
   onOpenAccount: () => void;
   /** Mobile drawer state; ignored on large screens where the sidebar is always visible. */
   open: boolean;
@@ -35,7 +37,7 @@ const navItems: { key: View; label: string; icon: string }[] = [
   },
 ];
 
-export function Sidebar({ view, onNavigate, listCount, user, onSignOut, onOpenAccount, open, onClose }: Props) {
+export function Sidebar({ view, onNavigate, listCount, user, onSignOut, signingOut, onOpenAccount, open, onClose }: Props) {
   const initials = user.name
     .split(/\s+/)
     .map((w) => w[0])
@@ -134,10 +136,15 @@ export function Sidebar({ view, onNavigate, listCount, user, onSignOut, onOpenAc
           </button>
           <button
             onClick={onSignOut}
+            disabled={signingOut}
+            aria-busy={signingOut}
             className="rounded p-1.5 text-slate-500 transition hover:bg-ink-900 hover:text-white"
-            aria-label="Sign out"
-            title="Sign out"
+            aria-label={signingOut ? "Signing out…" : "Sign out"}
+            title={signingOut ? "Saving your changes and signing out…" : "Sign out"}
           >
+            {signingOut ? (
+              <span className="block size-4 animate-spin rounded-full border-2 border-slate-600 border-t-brand-400" />
+            ) : (
             <svg
               className="size-4"
               fill="none"
@@ -149,6 +156,7 @@ export function Sidebar({ view, onNavigate, listCount, user, onSignOut, onOpenAc
             >
               <path d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
             </svg>
+            )}
           </button>
         </div>
       </div>

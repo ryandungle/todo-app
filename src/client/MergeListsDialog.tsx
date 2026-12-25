@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { planMerge } from "../shared/merge";
 import type { List, OverviewTodo } from "../shared/schemas";
-import { useMergeLists, useOverview } from "./hooks";
+import { useAfterWrites, useMergeLists, useOverview } from "./hooks";
 import { ListTag } from "./ListTag";
 import { ErrorBox, primaryButton } from "./ui";
 
@@ -31,6 +31,7 @@ export function MergeListsDialog({ target, lists, onClose }: Props) {
   const overview = useOverview();
   const [step, setStep] = useState<Step>(1);
   const [selected, setSelected] = useState<string[]>([]);
+  const { waiting, afterWrites, cancel } = useAfterWrites();
   const busy = merge.isPending;
 
   useEffect(() => {
@@ -56,7 +57,9 @@ export function MergeListsDialog({ target, lists, onClose }: Props) {
     setSelected((prev) => (prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]));
 
   const confirm = () =>
-    merge.mutate({ listId: target.id, sourceListIds: selected }, { onSuccess: () => onClose() });
+    void afterWrites([target.id, ...selected], () =>
+      merge.mutate({ listId: target.id, sourceListIds: selected }, { onSuccess: () => onClose() }),
+    );
 
   const canNext = step === 1 ? selected.length > 0 : !overview.isPending && !overview.error;
 
@@ -157,7 +160,14 @@ export function MergeListsDialog({ target, lists, onClose }: Props) {
         <div className="flex items-center justify-end gap-2 border-t border-line bg-slate-50/60 px-6 py-3">
           <button
             type="button"
-            onClick={step === 1 ? onClose : () => setStep((s) => (s - 1) as Step)}
+            onClick={
+              step === 1
+                ? onClose
+                : () => {
+                    cancel();
+                    setStep((s) => (s - 1) as Step);
+                  }
+            }
             disabled={busy}
             className={secondaryButton}
           >
@@ -176,10 +186,10 @@ export function MergeListsDialog({ target, lists, onClose }: Props) {
             <button
               type="button"
               onClick={confirm}
-              disabled={busy}
+              disabled={busy || waiting}
               className="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-60"
             >
-              {busy ? "Merging…" : `Merge and delete ${plural(sources.length, "list")}`}
+              {waiting ? "Saving changes…" : busy ? "Merging…" : `Merge and delete ${plural(sources.length, "list")}`}
             </button>
           )}
         </div>

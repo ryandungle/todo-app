@@ -1,8 +1,7 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import type { Actor, List, OverviewTodo } from "../shared/schemas";
-import { RoomSubscriber } from "./useListRoom";
-import { keys, useOverview, useOverviewMove, useOverviewRename, useOverviewToggle } from "./hooks";
+import { FailureNote } from "./failures";
+import { MASTER_ADD_SPOT, useOverview, useTodoActions } from "./hooks";
 import { DuplicateNote, matchTodos, SuggestionList } from "./Suggestions";
 import { EditTaskDialog } from "./EditTaskDialog";
 import { actorLabel, Avatar, filterLabel, PencilIcon, relativeTime } from "./TaskTable";
@@ -10,10 +9,8 @@ import type { Filter } from "./types";
 import { ListTag } from "./ListTag";
 import { listColor } from "./listColor";
 import { chevron, Menu } from "./Menu";
+import { isPendingTodo } from "./todoCache";
 import { ErrorBox, inputClass, primaryButton } from "./ui";
-import { api } from "./api";
-
-const ignoreStatus = () => {};
 
 const ListDot = ({ id }: { id: string }) => (
   <span className="flex size-4 shrink-0 items-center justify-center">
@@ -22,11 +19,8 @@ const ListDot = ({ id }: { id: string }) => (
 );
 
 export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
-  const queryClient = useQueryClient();
   const { todos, isPending, error } = useOverview();
-  const toggle = useOverviewToggle(me);
-  const move = useOverviewMove();
-  const rename = useOverviewRename();
+  const actions = useTodoActions(me);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [pickedId, setPickedId] = useState<string | null>(null);
@@ -57,19 +51,11 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
   };
 
   const reopen = (todo: OverviewTodo) => {
-    toggle.mutate({ listId: todo.listId, id: todo.id, completed: false });
+    actions.toggle(todo.listId, todo);
     jumpTo(todo);
   };
 
-  const add = useMutation({
-    mutationFn: ({ listId, title }: { listId: string; title: string }) => api.todos.create(listId, { title }),
-    onSettled: (_data, _err, { listId }) => {
-      queryClient.invalidateQueries({ queryKey: keys.overview });
-      queryClient.invalidateQueries({ queryKey: keys.todos(listId) });
-    },
-  });
-
-  const handleAdd = (e: FormEvent) => {
+  const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
     if (exactActive) {
       jumpTo(exactActive);
@@ -79,7 +65,9 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
     if (!trimmed || !targetId) return;
     // A new task is active, so the "completed" filter would hide it. Reveal it, like jumpTo.
     if (filter === "completed") setFilter("all");
-    add.mutate({ listId: targetId, title: trimmed }, { onSuccess: () => setTitle("") });
+    setTitle("");
+    // Not saved: give the text back, unless something new was typed meanwhile.
+    if (!(await actions.create(targetId, trimmed, MASTER_ADD_SPOT))) setTitle((typed) => typed || trimmed);
   };
 
   // Grouped by list (in list order); active first, then completed, newest first within each.
@@ -97,15 +85,10 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
     active: todos.filter((t) => !t.completed).length,
     completed: todos.filter((t) => t.completed).length,
   };
-  const failure = error ?? add.error ?? toggle.error ?? move.error ?? rename.error;
   const sharedListIds = new Set(lists.filter((l) => l.memberCount > 1).map((l) => l.id));
 
   return (
     <section className="rounded-xl border border-line bg-white">
-      {lists.map((l) => (
-        <RoomSubscriber key={l.id} listId={l.id} onStatus={ignoreStatus} />
-      ))}
-
       <form onSubmit={handleAdd} className="flex flex-wrap gap-2 border-b border-line px-5 py-4">
         <div className="relative min-w-48 flex-1">
           <input
@@ -161,7 +144,7 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
         </Menu>
         <button
           type="submit"
-          disabled={!title.trim() || !targetId || add.isPending}
+          disabled={!title.trim() || !targetId}
           className={`${primaryButton} w-auto! ${exactActive ? "border border-amber-300 bg-amber-50! text-amber-800! hover:bg-amber-100!" : ""}`}
         >
           {exactActive ? "Show" : "Add"}
@@ -202,11 +185,12 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
           where={(t) => t.listName}
           className="basis-full"
         />
+        <FailureNote at={MASTER_ADD_SPOT} named className="basis-full" />
       </form>
 
-      {failure && (
+      {error && (
         <div className="border-b border-line px-5 py-3">
-          <ErrorBox>{failure.message}</ErrorBox>
+          <ErrorBox>{error.message}</ErrorBox>
         </div>
       )}
 
@@ -236,6 +220,7 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
             </tr>
           ) : (
             rows.map((todo) => {
+              const pending = isPendingTodo(todo);
               const shared = sharedListIds.has(todo.listId);
               const creator = shared ? actorLabel(todo.createdBy, me.id) : null;
               const completer = shared && todo.completed ? actorLabel(todo.completedBy, me.id) : null;
@@ -246,14 +231,14 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
                     icon: <ListDot id={l.id} />,
                     selected: l.id === todo.listId,
                     disabled: l.id === todo.listId,
-                    onSelect: () =>
-                      move.mutate({ fromListId: todo.listId, id: todo.id, toListId: l.id, toListName: l.name }),
+                    onSelect: () => actions.move(todo.listId, todo, l),
                   }))}
                 >
                   {(props) => (
                     <button
                       {...props}
                       type="button"
+                      disabled={pending}
                       aria-label={`Move "${todo.title}" to another list`}
                       className="cursor-pointer rounded-md hover:brightness-95 focus-visible:outline-2 focus-visible:outline-brand-500 aria-expanded:brightness-95"
                     >
@@ -266,15 +251,15 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
               <tr
                 key={todo.id}
                 id={`todo-${todo.id}`}
-                className={`transition-colors duration-700 ${todo.id === highlightId ? "bg-amber-50" : ""}`}
+                className={`transition-colors duration-700 ${pending ? "opacity-50" : ""} ${todo.id === highlightId ? "bg-amber-50" : ""}`}
+                aria-busy={pending || undefined}
               >
                 <td className="w-px px-5 py-3 align-top md:align-middle">
                   <input
                     type="checkbox"
                     checked={todo.completed}
-                    onChange={() =>
-                      toggle.mutate({ listId: todo.listId, id: todo.id, completed: !todo.completed })
-                    }
+                    disabled={pending}
+                    onChange={() => actions.toggle(todo.listId, todo)}
                     aria-label={`Mark "${todo.title}" as ${todo.completed ? "active" : "completed"}`}
                     className="mt-0.5 size-4 cursor-pointer accent-brand-600 md:mt-0"
                   />
@@ -283,7 +268,7 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
                   <div>
                     <span
                       className={`wrap-anywhere ${todo.completed ? "text-slate-400 line-through" : "text-slate-800"}`}
-                      onDoubleClick={() => setEditingId(todo.id)}
+                      onDoubleClick={() => !pending && setEditingId(todo.id)}
                       title="Double-click to edit"
                     >
                       {todo.title}
@@ -305,11 +290,12 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
                       <span>· {relativeTime(todo.createdAt)}</span>
                       {completer && <span>· done by {completer}</span>}
                     </div>
+                    <FailureNote at={todo.id} />
                   </div>
                   {editingId === todo.id && (
                     <EditTaskDialog
                       title={todo.title}
-                      onSave={(title) => rename.mutate({ listId: todo.listId, id: todo.id, title })}
+                      onSave={(title) => actions.rename(todo.listId, todo, title)}
                       onClose={() => setEditingId(null)}
                     />
                   )}
@@ -320,10 +306,14 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
                 <td className="hidden px-3 py-3 md:table-cell">
                   <span
                     className={`rounded-full px-2 py-0.5 font-mono text-[10px] tracking-wider uppercase ${
-                      todo.completed ? "bg-amber-50 text-amber-700" : "bg-brand-500/10 text-brand-600"
+                      pending
+                        ? "bg-slate-100 text-slate-500"
+                        : todo.completed
+                          ? "bg-amber-50 text-amber-700"
+                          : "bg-brand-500/10 text-brand-600"
                     }`}
                   >
-                    {todo.completed ? "Done" : "Active"}
+                    {pending ? "Saving" : todo.completed ? "Done" : "Active"}
                   </span>
                   {completer && (
                     <div className="mt-1 flex items-center gap-1.5 text-xs whitespace-nowrap text-slate-400">
@@ -341,7 +331,8 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
                     {(props) => (
                       <button
                         {...props}
-                        className="rounded-lg border border-transparent p-1.5 text-slate-400 transition hover:border-line hover:bg-white hover:text-slate-700 focus-visible:border-line aria-expanded:border-line aria-expanded:bg-white aria-expanded:text-slate-700"
+                        disabled={pending}
+                        className="rounded-lg border border-transparent p-1.5 text-slate-400 transition hover:border-line hover:bg-white hover:text-slate-700 focus-visible:border-line aria-expanded:border-line aria-expanded:bg-white aria-expanded:text-slate-700 disabled:opacity-40"
                         aria-label={`Actions for "${todo.title}"`}
                       >
                         <svg className="size-4" fill="currentColor" viewBox="0 0 24 24">

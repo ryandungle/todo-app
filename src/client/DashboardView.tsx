@@ -1,20 +1,14 @@
-import { useCallback, useState } from "react";
 import type { List } from "../shared/schemas";
 import { useOverview } from "./hooks";
 import { Summary } from "./Summary";
-import { RoomSubscriber, type RoomStatus } from "./useListRoom";
+import type { RoomStatus } from "./useListRoom";
 
-type Props = { lists: List[] };
+type Props = { lists: List[]; roomStatuses: Record<string, RoomStatus> };
 
-export function DashboardView({ lists }: Props) {
+export function DashboardView({ lists, roomStatuses }: Props) {
   const { todos, error } = useOverview();
-  const [statuses, setStatuses] = useState<Record<string, RoomStatus>>({});
 
-  const handleStatus = useCallback((listId: string, status: RoomStatus) => {
-    setStatuses((prev) => (prev[listId] === status ? prev : { ...prev, [listId]: status }));
-  }, []);
-
-  const values = Object.values(statuses);
+  const values = lists.map((l) => roomStatuses[l.id] ?? "connecting");
   const roomStatus: RoomStatus =
     values.length === 0
       ? "connecting"
@@ -31,10 +25,6 @@ export function DashboardView({ lists }: Props) {
 
   return (
     <section>
-      {lists.map((l) => (
-        <RoomSubscriber key={l.id} listId={l.id} onStatus={handleStatus} />
-      ))}
-
       {error && (
         <p className="mb-4 rounded-lg border border-red-100 bg-red-50 px-4 py-2 text-sm text-red-700">
           {error.message}
