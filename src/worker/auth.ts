@@ -1,12 +1,15 @@
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError } from "better-auth/api";
 import { admin, captcha, magicLink } from "better-auth/plugins";
 import { waitUntil } from "cloudflare:workers";
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, eq, sql, type AnyColumn } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import { MAX_NAME_LENGTH } from "../shared/schemas";
 import { emailTemplates, sendEmail } from "./email";
-import { notifyRoom } from "./middleware";
+import { logError } from "./log";
+import { closeSockets, notifyRoom } from "./middleware";
 import type { ListRoom } from "./room";
 import * as schema from "./schema";
 
@@ -35,14 +38,44 @@ export function createDb(env: Bindings) {
 
 export type Db = ReturnType<typeof createDb>;
 
+/** Gives a user who belongs to no list a "Personal" one. Does nothing if they have any, so racing calls create only one. */
 export async function createPersonalList(db: Db, userId: string) {
+  const { list, listMember } = schema;
   const now = Date.now();
   const id = crypto.randomUUID();
   await db.batch([
-    db.insert(schema.list).values({ id, name: "Personal", ownerId: userId, createdAt: now }),
-    db.insert(schema.listMember).values({ listId: id, userId, role: "owner", createdAt: now }),
+    // Drizzle inserts every column in schema order here, so each SELECT lists them all.
+    db
+      .insert(list)
+      .select(
+        sql`SELECT ${id}, 'Personal', ${userId}, ${now} WHERE NOT EXISTS (SELECT 1 FROM ${listMember} WHERE ${listMember.userId} = ${userId})`,
+      ),
+    db.insert(listMember).select(sql`SELECT id, owner_id, 'owner', created_at, NULL FROM ${list} WHERE ${list.id} = ${id}`),
   ]);
-  return id;
+}
+
+function rejectLongName(name: string | undefined) {
+  if (name && name.length > MAX_NAME_LENGTH) {
+    throw new APIError("BAD_REQUEST", { message: `Name must be ${MAX_NAME_LENGTH} characters or fewer` });
+  }
+}
+
+/** Cuts a name to the limit without splitting a visible character (an emoji can span many code units). */
+function fitName(name: string): string {
+  let fitted = "";
+  for (const { segment } of new Intl.Segmenter().segment(name)) {
+    if (fitted.length + segment.length > MAX_NAME_LENGTH) break;
+    fitted += segment;
+  }
+  // Only empty if the first "character" alone is over the limit, such as a letter with 80 accents.
+  return fitted || name.slice(0, MAX_NAME_LENGTH);
+}
+
+/** Closes the user's sockets on every list they belong to. */
+async function closeUserSockets(env: Bindings, db: Db, userId: string) {
+  const { listMember } = schema;
+  const rows = await db.select({ listId: listMember.listId }).from(listMember).where(eq(listMember.userId, userId));
+  for (const { listId } of rows) closeSockets(env, { waitUntil }, listId, userId);
 }
 
 /** Which optional sign-in methods are configured. Exposed to the client via /api/config. */
@@ -129,47 +162,59 @@ export function createAuth(env: Bindings, db: Db) {
       user: {
         create: {
           // Magic-link sign-ups have no name; derive one from the email so the UI never shows a blank.
-          before: async (user) => ({
-            data: { ...user, name: user.name?.trim() || user.email.split("@")[0] },
-          }),
+          before: async (user, ctx) => {
+            const name = user.name?.trim() || user.email.split("@")[0]!;
+            // Only the sign-up form can be corrected and resubmitted. A name from Google (or a magic link) is cut to fit.
+            if (ctx?.path === "/sign-up/email") rejectLongName(name);
+            return { data: { ...user, name: fitName(name) } };
+          },
           after: async (user) => {
             await createPersonalList(db, user.id);
+          },
+        },
+        update: {
+          before: async (changes) => rejectLongName(changes.name),
+          after: async (user) => {
+            // In the background: Better Auth deletes a banned user's sessions next, and nothing here may stop that.
+            if (user?.banned) {
+              waitUntil(closeUserSockets(env, db, user.id).catch((err) => logError("[ban] closing sockets failed", err)));
+            }
           },
         },
         delete: {
           // Shared lists outlive their owner: each goes to the member who joined first (rowid breaks ties).
           // Lists with no other members are left to the cascade, which deletes them with their todos.
           before: async (user) => {
-            const others = await db
-              .select({ listId: schema.listMember.listId, userId: schema.listMember.userId })
-              .from(schema.listMember)
-              .innerJoin(schema.list, eq(schema.list.id, schema.listMember.listId))
-              .where(and(eq(schema.list.ownerId, user.id), ne(schema.listMember.userId, user.id)))
-              .orderBy(asc(schema.listMember.createdAt), sql`"list_member".rowid`);
-            const heirs = others.filter((m, i) => others.findIndex((o) => o.listId === m.listId) === i);
-            if (heirs.length === 0) return;
+            await closeUserSockets(env, db, user.id);
 
-            const [first, ...rest] = heirs.flatMap(({ listId, userId }) => [
-              // Only hand over if the heir is still a member when the batch runs.
+            const { list, listMember } = schema;
+            const ownedLists = sql`(SELECT ${list.id} FROM ${list} WHERE ${list.ownerId} = ${user.id})`;
+            // Evaluated when the batch runs, so it sees members and transfers as they are at that moment.
+            const heir = (listId: AnyColumn) =>
+              sql`(SELECT m.user_id FROM list_member m WHERE m.list_id = ${listId} AND m.user_id <> ${user.id} ORDER BY m.created_at, m.rowid LIMIT 1)`;
+            const [, , heirs] = await db.batch([
+              // The departing owner's row goes first: the database allows one owner row per list.
               db
-                .update(schema.list)
-                .set({ ownerId: userId })
+                .delete(listMember)
                 .where(
                   and(
-                    eq(schema.list.id, listId),
-                    sql`EXISTS (SELECT 1 FROM ${schema.listMember} WHERE ${schema.listMember.listId} = ${listId} AND ${schema.listMember.userId} = ${userId})`,
+                    eq(listMember.userId, user.id),
+                    sql`${listMember.listId} IN ${ownedLists}`,
+                    sql`${heir(listMember.listId)} IS NOT NULL`,
                   ),
                 ),
               db
-                .update(schema.listMember)
+                .update(listMember)
                 .set({ role: "owner" })
-                .where(and(eq(schema.listMember.listId, listId), eq(schema.listMember.userId, userId))),
-              // The departing owner leaves the list, so no stale owner row remains.
+                .where(
+                  and(sql`${listMember.listId} IN ${ownedLists}`, sql`${listMember.userId} = ${heir(listMember.listId)}`),
+                ),
               db
-                .delete(schema.listMember)
-                .where(and(eq(schema.listMember.listId, listId), eq(schema.listMember.userId, user.id))),
+                .update(list)
+                .set({ ownerId: sql`${heir(list.id)}` })
+                .where(and(eq(list.ownerId, user.id), sql`${heir(list.id)} IS NOT NULL`))
+                .returning({ listId: list.id }),
             ]);
-            await db.batch([first!, ...rest]);
 
             for (const { listId } of heirs) {
               notifyRoom(env, { waitUntil }, { type: "members", listId });

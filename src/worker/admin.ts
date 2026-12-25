@@ -1,9 +1,9 @@
-import { zValidator } from "@hono/zod-validator";
 import { count, desc, eq, ne, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { setQuotaSchema, type AdminUser } from "../shared/schemas";
 import { requireAdmin, type Env } from "./middleware";
 import { account, list, listMember, passkey, session, user } from "./schema";
+import { validateJson } from "./validate";
 
 // Ban, unban, role changes and deletion go through the Better Auth admin plugin (/api/auth/admin/*).
 // Deleting a user first hands each shared list they own to its earliest member (user.delete.before hook
@@ -98,7 +98,7 @@ export const admin = new Hono<Env>()
     return c.json(users);
   })
 
-  .patch("/users/:userId/quota", zValidator("json", setQuotaSchema), async (c) => {
+  .patch("/users/:userId/quota", validateJson(setQuotaSchema), async (c) => {
     const { listQuota } = c.req.valid("json");
     const updated = await c
       .get("db")

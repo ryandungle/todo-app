@@ -48,8 +48,10 @@ export const signInSchema = z.object({
   password: passwordSchema,
 });
 
+export const MAX_NAME_LENGTH = 80;
+
 export const signUpSchema = signInSchema.extend({
-  name: z.string().trim().min(1, "Name can't be empty").max(80, "Name is too long"),
+  name: z.string().trim().min(1, "Name can't be empty").max(MAX_NAME_LENGTH, "Name is too long"),
 });
 
 export const authConfigSchema = z.object({

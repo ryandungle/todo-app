@@ -8,6 +8,10 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
+  // Daily cleanup of long-expired sessions and verifications (scheduled handler in src/worker/index.ts).
+  "triggers": {
+    "crons": ["0 4 * * *"]
+  },
   "observability": {
     "enabled": true
   },

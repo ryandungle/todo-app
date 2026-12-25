@@ -1,4 +1,5 @@
-import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { sql } from "drizzle-orm";
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 const timestamps = {
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
@@ -115,7 +116,11 @@ export const listMember = sqliteTable(
     createdAt: integer("created_at").notNull(),
     lastSeenAt: integer("last_seen_at"),
   },
-  (t) => [primaryKey({ columns: [t.listId, t.userId] }), index("idx_list_member_user").on(t.userId)],
+  (t) => [
+    primaryKey({ columns: [t.listId, t.userId] }),
+    index("idx_list_member_user").on(t.userId),
+    uniqueIndex("idx_list_member_one_owner").on(t.listId).where(sql`role = 'owner'`),
+  ],
 );
 
 export const todos = sqliteTable(

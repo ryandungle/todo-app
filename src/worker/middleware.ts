@@ -65,3 +65,14 @@ export function notifyRoom(
   const stub = env.LIST_ROOM.get(env.LIST_ROOM.idFromName(event.listId));
   executionCtx.waitUntil(stub.broadcast(event).catch(() => undefined));
 }
+
+/** Closes `userId`'s sockets on a list they lost access to, or everyone's once the list is gone. Fire-and-forget. */
+export function closeSockets(
+  env: Bindings,
+  executionCtx: { waitUntil(promise: Promise<unknown>): void },
+  listId: string,
+  userId?: string,
+): void {
+  const stub = env.LIST_ROOM.get(env.LIST_ROOM.idFromName(listId));
+  executionCtx.waitUntil(stub.disconnect({ type: "list", listId }, userId).catch(() => undefined));
+}

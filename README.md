@@ -67,7 +67,7 @@ pnpm exec wrangler secret put GOOGLE_CLIENT_ID
 pnpm exec wrangler secret put GOOGLE_CLIENT_SECRET
 pnpm exec wrangler secret put RESEND_API_KEY
 pnpm exec wrangler secret put MAIL_FROM            # e.g. "TaskFlow <login@yourdomain.com>"
-pnpm run deploy                                    # typecheck → migrate → build → deploy
+pnpm run deploy                                    # clean tree → typecheck → tests → build → migrate → deploy
 ```
 
 `BETTER_AUTH_URL` and `ENVIRONMENT` are plain vars in `wrangler.jsonc`; update `BETTER_AUTH_URL` if you add a custom domain.

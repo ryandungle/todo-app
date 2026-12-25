@@ -1,10 +1,14 @@
+import { lt } from "drizzle-orm";
 import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import type { AuthConfig } from "../shared/schemas";
 import { account } from "./account";
 import { admin } from "./admin";
-import { authCapabilities, getAuth } from "./auth";
+import { authCapabilities, createDb, getAuth, type Bindings } from "./auth";
 import { lists } from "./lists";
+import { logError } from "./log";
 import type { Env } from "./middleware";
+import { session, verification } from "./schema";
 
 export { ListRoom } from "./room";
 
@@ -21,6 +25,13 @@ app.use("*", async (c, next) => {
 });
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
+
+app.onError((err, c) => {
+  // Hono's own rejections, such as a malformed JSON body (400).
+  if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
+  logError("[api] unexpected error", err);
+  return c.json({ error: "Something went wrong" }, 500);
+});
 
 // Per-IP, per-path limits on auth endpoints, checked before Better Auth (and its captcha check) runs.
 // Endpoints that send email get the stricter limiter.
@@ -81,4 +92,20 @@ const api = app
 
 export type ApiType = typeof api;
 
-export default app;
+/** How long expired rows stay: the admin page's "Last seen" reads them. */
+const EXPIRED_ROW_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+async function deleteExpiredRows(env: Bindings) {
+  const db = createDb(env);
+  const cutoff = new Date(Date.now() - EXPIRED_ROW_RETENTION_MS);
+  await db.batch([
+    db.delete(session).where(lt(session.expiresAt, cutoff)),
+    db.delete(verification).where(lt(verification.expiresAt, cutoff)),
+  ]);
+}
+
+export default {
+  fetch: app.fetch,
+  // Daily Cron Trigger (see wrangler.jsonc).
+  scheduled: (_controller, env) => deleteExpiredRows(env),
+} satisfies ExportedHandler<Bindings>;

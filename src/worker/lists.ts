@@ -1,5 +1,4 @@
-import { zValidator } from "@hono/zod-validator";
-import { and, count, desc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
+import { and, desc, DrizzleQueryError, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Hono } from "hono";
 import {
@@ -21,8 +20,10 @@ import {
 } from "../shared/schemas";
 import { planMerge } from "../shared/merge";
 import { createPersonalList, type Db } from "./auth";
-import { notifyRoom, requireList, requireSession, type Env } from "./middleware";
+import { closeSockets, notifyRoom, requireList, requireSession, type Env } from "./middleware";
+import { USER_ID_HEADER } from "./room";
 import { list, listMember, todos, user } from "./schema";
+import { validateJson } from "./validate";
 
 const creator = alias(user, "creator");
 const completer = alias(user, "completer");
@@ -67,11 +68,18 @@ const toTodo = (row: TodoRow): Todo & { listId: string } => ({
 
 /** D1 allows at most 100 bound parameters per statement and a todo row binds 6, so bulk inserts are chunked. */
 const TODO_ROWS_PER_INSERT = 16;
-/** Ids per `IN (...)` delete, under the same 100-parameter limit. */
-const IDS_PER_DELETE = 90;
+/** Ids per `IN (...)` delete, under the same 100-parameter limit with room for merge's ownership check (22). */
+const IDS_PER_DELETE = 70;
 
 const chunk = <T>(items: readonly T[], size: number): T[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+
+/** For inserts into a list that may just have been deleted: turns the foreign key failure into null. */
+function nullIfListGone(err: unknown): null {
+  const cause = err instanceof DrizzleQueryError ? err.cause : err;
+  if (String(cause).includes("FOREIGN KEY constraint failed")) return null;
+  throw err;
+}
 
 /** A new list owned by `userId`: the statements that create it (plus the owner membership) and the `List` the API returns. */
 function newList(db: Db, userId: string, name: string) {
@@ -137,12 +145,6 @@ export const lists = new Hono<Env>()
     const db = c.get("db");
     const userId = c.get("session").user.id;
 
-    const memberCounts = db
-      .select({ listId: listMember.listId, memberCount: count().as("member_count") })
-      .from(listMember)
-      .groupBy(listMember.listId)
-      .as("mc");
-
     const query = () =>
       db
         .select({
@@ -152,11 +154,11 @@ export const lists = new Hono<Env>()
           createdAt: list.createdAt,
           role: listMember.role,
           lastSeenAt: listMember.lastSeenAt,
-          memberCount: sql<number>`coalesce(${memberCounts.memberCount}, 0)`,
+          // Correlated, so the cost follows the caller's lists and not the whole table.
+          memberCount: db.$count(listMember, eq(listMember.listId, list.id)),
         })
         .from(listMember)
         .innerJoin(list, eq(list.id, listMember.listId))
-        .leftJoin(memberCounts, eq(memberCounts.listId, list.id))
         .where(eq(listMember.userId, userId))
         .orderBy(list.createdAt);
 
@@ -192,7 +194,7 @@ export const lists = new Hono<Env>()
     return c.json({ collaborators: rows } satisfies Collaborators);
   })
   // Creates a list and fills it with todos in one atomic batch.
-  .post("/with-todos", zValidator("json", createListWithTodosSchema), async (c) => {
+  .post("/with-todos", validateJson(createListWithTodosSchema), async (c) => {
     const db = c.get("db");
     const userId = c.get("session").user.id;
     const { name, titles } = c.req.valid("json");
@@ -201,7 +203,7 @@ export const lists = new Hono<Env>()
     const created = await createListWithTodos(db, userId, name, titles);
     return c.json(created, 201);
   })
-  .post("/", zValidator("json", createListSchema), async (c) => {
+  .post("/", validateJson(createListSchema), async (c) => {
     const db = c.get("db");
     const userId = c.get("session").user.id;
     const { name } = c.req.valid("json");
@@ -211,7 +213,7 @@ export const lists = new Hono<Env>()
     await db.batch(statements);
     return c.json(created, 201);
   })
-  .patch("/:listId", requireList("owner"), zValidator("json", updateListSchema), async (c) => {
+  .patch("/:listId", requireList("owner"), validateJson(updateListSchema), async (c) => {
     const { name } = c.req.valid("json");
     const listId = c.get("list").id;
     await c.get("db").update(list).set({ name }).where(eq(list.id, listId));
@@ -220,12 +222,20 @@ export const lists = new Hono<Env>()
   })
   .delete("/:listId", requireList("owner"), async (c) => {
     const listId = c.get("list").id;
-    await c.get("db").delete(list).where(eq(list.id, listId));
-    notifyRoom(c.env, c.executionCtx, { type: "list", listId });
+    // Ownership is checked again in the write: a transfer may have landed since requireList.
+    const deleted = await c
+      .get("db")
+      .delete(list)
+      .where(and(eq(list.id, listId), eq(list.ownerId, c.get("session").user.id)))
+      .returning({ id: list.id });
+    if (deleted.length === 0) {
+      return c.json({ error: "The list changed while deleting. Reload and try again." }, 409);
+    }
+    closeSockets(c.env, c.executionCtx, listId);
     return c.body(null, 204);
   })
   // Moves every todo from other lists the caller owns into this one, drops duplicate titles, then deletes the sources.
-  .post("/:listId/merge", requireList("owner"), zValidator("json", mergeListsSchema), async (c) => {
+  .post("/:listId/merge", requireList("owner"), validateJson(mergeListsSchema), async (c) => {
     const db = c.get("db");
     const userId = c.get("session").user.id;
     const targetId = c.get("list").id;
@@ -252,24 +262,31 @@ export const lists = new Hono<Env>()
       .where(inArray(todos.listId, [targetId, ...sourceListIds]));
     const plan = planMerge(targetId, rows);
 
-    try {
-      await db.batch([
-        // One atomic batch, so the order only matters to the type: drizzle wants a fixed first statement.
-        db.update(todos).set({ listId: targetId }).where(inArray(todos.listId, sourceListIds)),
-        ...chunk(plan.removeIds, IDS_PER_DELETE).map((ids) => db.delete(todos).where(inArray(todos.id, ids))),
-        db.delete(listMember).where(inArray(listMember.listId, sourceListIds)),
-        db.delete(list).where(inArray(list.id, sourceListIds)),
-      ]);
-    } catch (err) {
-      // A racing merge deleted a list we were moving todos into; the batch rolled back, so nothing changed.
-      const message = err instanceof Error ? err.message : String(err);
-      if (message.includes("FOREIGN KEY") || message.includes("SQLITE_CONSTRAINT")) {
-        return c.json({ error: "A list changed while merging. Reload and try again." }, 409);
-      }
-      throw err;
+    // All or nothing: every statement only fires while the caller still owns the target and every source, so a
+    // list that was transferred or deleted since the checks above stops the whole merge and nothing changes.
+    const involved = [targetId, ...sourceListIds];
+    const stillOwnsAll = sql`(SELECT count(*) FROM ${list} WHERE ${inArray(list.id, involved)} AND ${list.ownerId} = ${userId}) = ${involved.length}`;
+    const results = await db.batch([
+      db
+        .update(todos)
+        .set({ listId: targetId })
+        .where(and(inArray(todos.listId, sourceListIds), stillOwnsAll)),
+      ...chunk(plan.removeIds, IDS_PER_DELETE).map((ids) =>
+        db.delete(todos).where(and(inArray(todos.id, ids), stillOwnsAll)),
+      ),
+      db.delete(listMember).where(and(inArray(listMember.listId, sourceListIds), stillOwnsAll)),
+      // Last, because it removes the rows the other statements check.
+      db
+        .delete(list)
+        .where(and(inArray(list.id, sourceListIds), stillOwnsAll))
+        .returning({ id: list.id }),
+    ]);
+    const deletedLists = results.at(-1) as { id: string }[];
+    if (deletedLists.length === 0) {
+      return c.json({ error: "A list changed while merging. Reload and try again." }, 409);
     }
 
-    for (const listId of sourceListIds) notifyRoom(c.env, c.executionCtx, { type: "list", listId });
+    for (const listId of sourceListIds) closeSockets(c.env, c.executionCtx, listId);
     notifyRoom(c.env, c.executionCtx, { type: "todos", listId: targetId });
 
     const result: MergeResult = {
@@ -281,7 +298,7 @@ export const lists = new Hono<Env>()
   })
 
   // Hands the list to an existing member. The caller stays on as an editor, so there is always exactly one owner.
-  .post("/:listId/transfer", requireList("owner"), zValidator("json", transferListSchema), async (c) => {
+  .post("/:listId/transfer", requireList("owner"), validateJson(transferListSchema), async (c) => {
     const db = c.get("db");
     const listId = c.get("list").id;
     const me = c.get("session").user.id;
@@ -295,29 +312,11 @@ export const lists = new Hono<Env>()
       .limit(1);
     if (!target) return c.json({ error: "That person is not a member of this list." }, 404);
 
-    // Each statement only fires if the previous one took effect, so a stale request (caller no longer
-    // owner, target gone, or a concurrent transfer won) changes zero rows instead of leaving 0 or 2 owners.
+    // Demote, move, promote: the database allows one owner row per list, so the old one has to go first.
+    // The batch is one transaction and every statement is guarded, so a stale request (caller no
+    // longer owner, target gone, or a concurrent transfer won) changes zero rows instead of leaving 0 or 2 owners.
+    const targetIsMember = sql`EXISTS (SELECT 1 FROM ${listMember} WHERE ${listMember.listId} = ${listId} AND ${listMember.userId} = ${userId})`;
     const results = await db.batch([
-      db
-        .update(listMember)
-        .set({ role: "owner" })
-        .where(
-          and(
-            eq(listMember.listId, listId),
-            eq(listMember.userId, userId),
-            sql`EXISTS (SELECT 1 FROM ${list} WHERE ${list.id} = ${listId} AND ${list.ownerId} = ${me})`,
-          ),
-        ),
-      db
-        .update(list)
-        .set({ ownerId: userId })
-        .where(
-          and(
-            eq(list.id, listId),
-            eq(list.ownerId, me),
-            sql`EXISTS (SELECT 1 FROM ${listMember} WHERE ${listMember.listId} = ${listId} AND ${listMember.userId} = ${userId} AND ${listMember.role} = 'owner')`,
-          ),
-        ),
       db
         .update(listMember)
         .set({ role: "editor" })
@@ -325,6 +324,21 @@ export const lists = new Hono<Env>()
           and(
             eq(listMember.listId, listId),
             eq(listMember.userId, me),
+            sql`(SELECT ${list.ownerId} FROM ${list} WHERE ${list.id} = ${listId}) = ${me}`,
+            targetIsMember,
+          ),
+        ),
+      db
+        .update(list)
+        .set({ ownerId: userId })
+        .where(and(eq(list.id, listId), eq(list.ownerId, me), targetIsMember)),
+      db
+        .update(listMember)
+        .set({ role: "owner" })
+        .where(
+          and(
+            eq(listMember.listId, listId),
+            eq(listMember.userId, userId),
             sql`(SELECT ${list.ownerId} FROM ${list} WHERE ${list.id} = ${listId}) = ${userId}`,
           ),
         ),
@@ -362,7 +376,7 @@ export const lists = new Hono<Env>()
       .orderBy(listMember.createdAt);
     return c.json(rows satisfies Member[]);
   })
-  .post("/:listId/members", requireList("owner"), zValidator("json", addMemberSchema), async (c) => {
+  .post("/:listId/members", requireList("owner"), validateJson(addMemberSchema), async (c) => {
     const db = c.get("db");
     const listId = c.get("list").id;
     const { email } = c.req.valid("json");
@@ -374,16 +388,16 @@ export const lists = new Hono<Env>()
       .limit(1);
     if (!target) return c.json({ error: "No account with that email" }, 404);
 
-    const [existing] = await db
-      .select({ userId: listMember.userId })
-      .from(listMember)
-      .where(and(eq(listMember.listId, listId), eq(listMember.userId, target.id)))
-      .limit(1);
-    if (existing) return c.json({ error: "Already a member" }, 409);
-
-    await db
+    // The insert is the membership check, so parallel adds can't both pass it.
+    const added = await db
       .insert(listMember)
-      .values({ listId, userId: target.id, role: "editor", createdAt: Date.now() });
+      .values({ listId, userId: target.id, role: "editor", createdAt: Date.now() })
+      .onConflictDoNothing()
+      .returning({ userId: listMember.userId })
+      .catch(nullIfListGone);
+    if (!added) return c.json({ error: "Not found" }, 404);
+    if (added.length === 0) return c.json({ error: "Already a member" }, 409);
+
     notifyRoom(c.env, c.executionCtx, { type: "members", listId });
 
     const member: Member = { userId: target.id, name: target.name, email: target.email, role: "editor" };
@@ -404,11 +418,13 @@ export const lists = new Hono<Env>()
     const deleted = await c
       .get("db")
       .delete(listMember)
-      .where(and(eq(listMember.listId, listId), eq(listMember.userId, targetId)))
+      // Never the owner's row: a transfer to this member may have landed since the checks above.
+      .where(and(eq(listMember.listId, listId), eq(listMember.userId, targetId), ne(listMember.role, "owner")))
       .returning({ userId: listMember.userId });
     if (deleted.length === 0) return c.json({ error: "Not found" }, 404);
 
     notifyRoom(c.env, c.executionCtx, { type: "members", listId });
+    closeSockets(c.env, c.executionCtx, listId, targetId);
     return c.body(null, 204);
   })
 
@@ -417,7 +433,7 @@ export const lists = new Hono<Env>()
     const rows = await selectTodos(c.get("db"), eq(todos.listId, c.get("list").id));
     return c.json(rows.map(toTodo));
   })
-  .post("/:listId/todos", requireList(), zValidator("json", createTodoSchema), async (c) => {
+  .post("/:listId/todos", requireList(), validateJson(createTodoSchema), async (c) => {
     const listId = c.get("list").id;
     const me = c.get("session").user;
     const { title } = c.req.valid("json");
@@ -429,7 +445,8 @@ export const lists = new Hono<Env>()
       createdAt: Date.now(),
       createdBy: me.id,
     };
-    await c.get("db").insert(todos).values(row);
+    const inserted = await c.get("db").insert(todos).values(row).catch(nullIfListGone);
+    if (!inserted) return c.json({ error: "Not found" }, 404);
     notifyRoom(c.env, c.executionCtx, { type: "todos", listId });
     const created: Todo = {
       id: row.id,
@@ -442,7 +459,7 @@ export const lists = new Hono<Env>()
     };
     return c.json(created, 201);
   })
-  .patch("/:listId/todos/:todoId", requireList(), zValidator("json", updateTodoSchema), async (c) => {
+  .patch("/:listId/todos/:todoId", requireList(), validateJson(updateTodoSchema), async (c) => {
     const db = c.get("db");
     const listId = c.get("list").id;
     const todoId = c.req.param("todoId");
@@ -465,11 +482,13 @@ export const lists = new Hono<Env>()
     if (updated.length === 0) return c.json({ error: "Not found" }, 404);
 
     notifyRoom(c.env, c.executionCtx, { type: "todos", listId });
-    const [row] = await selectTodos(db, eq(todos.id, todoId));
+    // Deleted or moved to another list since the update.
+    const [row] = await selectTodos(db, and(eq(todos.id, todoId), eq(todos.listId, listId)));
+    if (!row) return c.json({ error: "Not found" }, 404);
     return c.json(toTodo(row));
   })
   // Editors can move a todo between any two lists they belong to.
-  .post("/:listId/todos/:todoId/move", requireList(), zValidator("json", moveTodoSchema), async (c) => {
+  .post("/:listId/todos/:todoId/move", requireList(), validateJson(moveTodoSchema), async (c) => {
     const db = c.get("db");
     const listId = c.get("list").id;
     const todoId = c.req.param("todoId");
@@ -525,5 +544,7 @@ export const lists = new Hono<Env>()
   .get("/:listId/ws", requireList(), (c) => {
     const listId = c.get("list").id;
     const stub = c.env.LIST_ROOM.get(c.env.LIST_ROOM.idFromName(listId));
-    return stub.fetch(c.req.raw);
+    const request = new Request(c.req.raw);
+    request.headers.set(USER_ID_HEADER, c.get("session").user.id);
+    return stub.fetch(request);
   });
