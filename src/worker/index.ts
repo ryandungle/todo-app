@@ -5,6 +5,7 @@ import type { AuthConfig } from "../shared/schemas";
 import { account } from "./account";
 import { admin } from "./admin";
 import { authCapabilities, createDb, getAuth, type Bindings } from "./auth";
+import { cspReport } from "./csp";
 import { lists } from "./lists";
 import { logError } from "./log";
 import type { Env } from "./middleware";
@@ -22,6 +23,8 @@ app.use("*", async (c, next) => {
   c.res = new Response(c.res.body, c.res);
   if (!c.res.headers.has("Cache-Control")) c.res.headers.set("Cache-Control", "no-store");
   c.res.headers.set("X-Content-Type-Options", "nosniff");
+  // Keep in step with public/_headers, which covers static responses. Browsers ignore it over plain http.
+  c.res.headers.set("Strict-Transport-Security", "max-age=604800");
 });
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
@@ -83,6 +86,8 @@ app.all("/auth/*", async (c) => {
   }
   return res;
 });
+
+app.route("/csp-report", cspReport);
 
 const api = app
   .get("/config", (c) => c.json(authCapabilities(c.env) satisfies AuthConfig))

@@ -14,6 +14,7 @@ import { MasterListView } from "./MasterListView";
 import { PasskeyNudge } from "./PasskeyNudge";
 import { SharePanel } from "./SharePanel";
 import { Sidebar, type View } from "./Sidebar";
+import { storage } from "./storage";
 import { saveFilter } from "./TaskTable";
 import { useUnsavedWrites } from "./todoSync";
 import { useAuth, type AuthUser } from "./useAuth";
@@ -23,10 +24,10 @@ const SELECTED_KEY = "taskflow:selectedList";
 const VIEW_KEY = "taskflow:view";
 
 function usePersisted<T extends string>(key: string, fallback: T | null) {
-  const [value, setValue] = useState<T | null>(() => (localStorage.getItem(key) as T | null) ?? fallback);
+  const [value, setValue] = useState<T | null>(() => (storage.get(key) as T | null) ?? fallback);
   const set = useCallback(
     (next: T) => {
-      localStorage.setItem(key, next);
+      storage.set(key, next);
       setValue(next);
     },
     [key],
@@ -184,7 +185,7 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => Promise<v
           )}
         </Header>
 
-        <main className="flex-1 overflow-y-auto">
+        <main tabIndex={-1} className="flex-1 overflow-y-auto outline-none">
           <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-7 sm:py-8">
             {error && (
               <p className="mb-6 rounded-lg border border-red-100 bg-red-50 px-4 py-2 text-sm text-red-700">

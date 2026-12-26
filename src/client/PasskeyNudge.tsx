@@ -1,20 +1,21 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { addPasskey, KeyIcon, LAST_SIGN_IN_KEY, NUDGE_HIDDEN_KEY, usePasskeys, webauthnAvailable } from "./passkeys";
+import { storage } from "./storage";
 
 const HIDE_FOR_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** After a magic-link sign-in, suggest adding a passkey so the next sign-in skips the email. */
 export function PasskeyNudge() {
   const queryClient = useQueryClient();
-  const [lastSignIn, setLastSignIn] = useState(() => localStorage.getItem(LAST_SIGN_IN_KEY));
-  const hiddenUntil = Number(localStorage.getItem(NUDGE_HIDDEN_KEY) ?? 0);
+  const [lastSignIn, setLastSignIn] = useState(() => storage.get(LAST_SIGN_IN_KEY));
+  const hiddenUntil = Number(storage.get(NUDGE_HIDDEN_KEY) ?? 0);
   const eligible = lastSignIn === "magic-link" && webauthnAvailable() && hiddenUntil <= Date.now();
   const passkeys = usePasskeys(eligible);
   const hasPasskeys = (passkeys.data?.length ?? 0) > 0;
 
   const resolve = () => {
-    localStorage.removeItem(LAST_SIGN_IN_KEY);
+    storage.remove(LAST_SIGN_IN_KEY);
     setLastSignIn(null);
   };
 
@@ -33,7 +34,7 @@ export function PasskeyNudge() {
   });
 
   const notNow = () => {
-    localStorage.setItem(NUDGE_HIDDEN_KEY, String(Date.now() + HIDE_FOR_MS));
+    storage.set(NUDGE_HIDDEN_KEY, String(Date.now() + HIDE_FOR_MS));
     resolve();
   };
 

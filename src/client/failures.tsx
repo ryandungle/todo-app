@@ -9,6 +9,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
+import { toastHost, useTopModal } from "./modal";
 
 const SHOWN_FOR = 6_000;
 /** Long enough for the in-place note to report that it is visible, so a message never flashes in both places. */
@@ -84,13 +86,16 @@ export function FailuresProvider({ children }: { children: ReactNode }) {
   return (
     <FailuresContext.Provider value={context}>
       {children}
-      <div className="pointer-events-none fixed inset-x-3 bottom-3 z-60 flex max-h-[50dvh] flex-col items-center gap-2 overflow-y-auto">
-        {failures
-          .filter((f) => !inPlace.has(f.key))
-          .map((f) => (
-            <Toast key={f.key} failure={f} onDismiss={() => dismiss(f.key)} />
-          ))}
-      </div>
+      {createPortal(
+        <div className="pointer-events-none fixed inset-x-3 bottom-3 z-60 flex max-h-[50dvh] flex-col items-center gap-2 overflow-y-auto">
+          {failures
+            .filter((f) => !inPlace.has(f.key))
+            .map((f) => (
+              <Toast key={f.key} failure={f} onDismiss={() => dismiss(f.key)} />
+            ))}
+        </div>,
+        toastHost,
+      )}
     </FailuresContext.Provider>
   );
 }
@@ -137,9 +142,11 @@ function Note({ failure, named = false, className = "mt-1" }: Omit<NoteProps, "a
   const noteId = useId();
   const ref = useRef<HTMLParagraphElement>(null);
 
-  // In the page is not enough: the row may be scrolled out of view.
+  const modal = useTopModal();
+
+  // In the page is not enough: the row may be scrolled out of view, or behind a dialog.
   useEffect(() => {
-    if (!ref.current) return;
+    if (!ref.current || (modal && !modal.contains(ref.current))) return;
     const observer = new IntersectionObserver((entries) =>
       reportVisible(noteId, entries.at(-1)?.isIntersecting ? failure.key : null),
     );
@@ -148,7 +155,7 @@ function Note({ failure, named = false, className = "mt-1" }: Omit<NoteProps, "a
       observer.disconnect();
       reportVisible(noteId, null);
     };
-  }, [noteId, failure.key, reportVisible]);
+  }, [noteId, failure.key, reportVisible, modal]);
 
   return (
     <p ref={ref} role="alert" className={`${className} text-xs wrap-anywhere text-red-600`}>

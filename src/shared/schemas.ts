@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+// Zod otherwise tries `new Function` to speed up parsing, which the page's CSP reports as a violation on every load.
+// This has to run before any schema is built.
+z.config({ jitless: true });
+
 export const todoTitleSchema = z
   .string()
   .trim()

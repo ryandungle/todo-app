@@ -1,23 +1,10 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { List, OverviewTodo } from "../shared/schemas";
 import { listColor } from "./listColor";
+import { storage } from "./storage";
 
-// Per-device UI memory. Storage may be blocked, so every access is guarded (same pattern as saveFilter).
+// Per-device UI memory.
 const COLLAPSED_KEY = "taskflow:listsCollapsed";
-
-function loadCollapsed(): boolean {
-  try {
-    return localStorage.getItem(COLLAPSED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function saveCollapsed(collapsed: boolean) {
-  try {
-    localStorage.setItem(COLLAPSED_KEY, collapsed ? "1" : "0");
-  } catch {}
-}
 
 /** Latest of: list created, any of its items added or completed. Server data, so every device agrees. */
 const activityAt = (list: List, todos: OverviewTodo[]) =>
@@ -122,14 +109,14 @@ export function ListAccordion({
   onCreate,
   limitMessage,
 }: Props) {
-  const [open, setOpenState] = useState(() => !selectionSaved || !loadCollapsed());
+  const [open, setOpenState] = useState(() => !selectionSaved || storage.get(COLLAPSED_KEY) !== "1");
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
   const setOpen = (next: boolean) => {
     setOpenState(next);
-    saveCollapsed(!next);
+    storage.set(COLLAPSED_KEY, next ? "0" : "1");
   };
 
   // No usable selection (first visit, or the remembered list was deleted/left): show the lists.

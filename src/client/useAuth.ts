@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
 import { signOut, useSession } from "./auth-client";
 import { LAST_SIGN_IN_KEY } from "./passkeys";
+import { storage } from "./storage";
 
 export type AuthUser = {
   id: string;
@@ -43,7 +44,7 @@ export function useAuth(): AuthState & { signOut: () => Promise<void> } {
   const endSession = useCallback(async () => {
     const { error } = await signOut({ fetchOptions: { timeout: 15_000 } }).catch(() => ({ error: { message: "" } }));
     if (error) throw new Error(error.message || "Couldn't reach the server.");
-    localStorage.removeItem(LAST_SIGN_IN_KEY);
+    storage.remove(LAST_SIGN_IN_KEY);
   }, []);
 
   return { ...base, signOut: endSession };

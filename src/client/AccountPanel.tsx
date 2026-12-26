@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState, type FormEvent } from "react";
 import { changePasswordFormSchema, newPasswordFormSchema } from "../shared/schemas";
 import { api } from "./api";
+import { Modal } from "./modal";
 import { authClient } from "./auth-client";
 import { addPasskey, KeyIcon, shortDate, usePasskeys } from "./passkeys";
 import { ErrorBox, Field, inputClass, issuesToErrors, primaryButton, SuccessBox } from "./ui";
@@ -9,6 +10,9 @@ import type { AuthUser } from "./useAuth";
 
 type Props = { user: AuthUser & { emailVerified: boolean }; onClose: () => void; onOpenAdmin: () => void };
 type Errors = Partial<Record<"currentPassword" | "newPassword" | "confirm", string>>;
+
+/** Marks the changes whose failure is only shown in this panel, so it stays open until they are answered. */
+const ACCOUNT_WRITE = ["account-write"];
 
 const providerLabel: Record<string, string> = {
   credential: "Email & password",
@@ -34,13 +38,10 @@ export function AccountPanel({ user, onClose, onOpenAdmin }: Props) {
   const [errors, setErrors] = useState<Errors>({});
   const [success, setSuccess] = useState<string | null>(null);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const busy = useIsMutating({ mutationKey: ACCOUNT_WRITE }) > 0;
 
   const savePassword = useMutation({
+    mutationKey: ACCOUNT_WRITE,
     mutationFn: async () => {
       if (hasPassword) {
         const { error } = await authClient.changePassword({
@@ -85,157 +86,153 @@ export function AccountPanel({ user, onClose, onOpenAdmin }: Props) {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-ink-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="account-title"
+    <Modal
+      labelledBy="account-title"
+      onClose={onClose}
+      locked={busy}
+      className="flex max-w-md flex-col overflow-hidden"
     >
-      <div
-        className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-xl bg-white shadow-2xl sm:rounded-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="border-b border-line px-6 py-4">
-          <div className="eyebrow text-slate-500">Account</div>
-          <h2 id="account-title" className="mt-0.5 text-lg font-semibold break-words">
-            {user.name}
-          </h2>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-600">
-            <span className="min-w-0 break-words">{user.email}</span>
-            {user.emailVerified ? (
-              <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
-                Verified
-              </span>
-            ) : (
-              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
-                Unverified
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="space-y-6 overflow-y-auto px-6 py-5">
-          {!user.emailVerified && (
-            <div className="rounded-lg border border-amber-100 bg-amber-50/60 p-3 text-sm text-amber-900">
-              <p>
-                Verify your email to protect your password. Signing in with a magic link on an
-                unverified account removes its password.
-              </p>
-              <button
-                type="button"
-                onClick={() => resendVerification.mutate()}
-                disabled={resendVerification.isPending || resendVerification.isSuccess}
-                className="mt-2 text-sm font-medium text-amber-800 underline disabled:opacity-60"
-              >
-                {resendVerification.isSuccess
-                  ? "Verification email sent"
-                  : resendVerification.isPending
-                    ? "Sending…"
-                    : "Send verification email"}
-              </button>
-              {resendVerification.error && (
-                <p className="mt-1 text-xs text-red-600">{resendVerification.error.message}</p>
-              )}
-            </div>
+      <div className="border-b border-line px-6 py-4">
+        <div className="eyebrow text-slate-500">Account</div>
+        <h2 id="account-title" className="mt-0.5 text-lg font-semibold break-words">
+          {user.name}
+        </h2>
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+          <span className="min-w-0 break-words">{user.email}</span>
+          {user.emailVerified ? (
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+              Verified
+            </span>
+          ) : (
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+              Unverified
+            </span>
           )}
-
-          <section>
-            <div className="eyebrow mb-2 text-slate-500">Sign-in methods</div>
-            {accounts.isPending ? (
-              <p className="text-sm text-slate-400">Loading…</p>
-            ) : accounts.error ? (
-              <ErrorBox>{accounts.error.message}</ErrorBox>
-            ) : (
-              <ul className="divide-y divide-line rounded-lg border border-line text-sm">
-                {accounts.data.map((a) => (
-                  <li key={a.id} className="flex items-center justify-between px-3 py-2">
-                    <span>{providerLabel[a.providerId] ?? a.providerId}</span>
-                    <span className="font-mono text-[10px] tracking-wider text-emerald-700 uppercase">Linked</span>
-                  </li>
-                ))}
-                <li className="flex items-center justify-between px-3 py-2">
-                  <span>Magic link</span>
-                  <span className="font-mono text-[10px] tracking-wider text-slate-400 uppercase">Always available</span>
-                </li>
-              </ul>
-            )}
-          </section>
-
-          <PasskeysSection hasOtherMethod={hasPassword || hasGoogle} />
-
-          <section>
-            <div className="eyebrow mb-2 text-slate-500">{hasPassword ? "Change password" : "Set a password"}</div>
-            {!hasPassword && !accounts.isPending && (
-              <p className="mb-3 text-sm text-slate-600">
-                Your account has no password yet. Add one to sign in without a link.
-              </p>
-            )}
-            <form className="space-y-3" onSubmit={handleSubmit} noValidate>
-              {hasPassword && (
-                <Field label="Current password" error={errors.currentPassword}>
-                  <input
-                    className={inputClass}
-                    type="password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    autoComplete="current-password"
-                    aria-invalid={errors.currentPassword ? true : undefined}
-                  />
-                </Field>
-              )}
-              <Field label="New password" error={errors.newPassword}>
-                <input
-                  className={inputClass}
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="At least 8 characters"
-                  autoComplete="new-password"
-                  aria-invalid={errors.newPassword ? true : undefined}
-                />
-              </Field>
-              <Field label="Confirm new password" error={errors.confirm}>
-                <input
-                  className={inputClass}
-                  type="password"
-                  value={confirm}
-                  onChange={(e) => setConfirm(e.target.value)}
-                  autoComplete="new-password"
-                  aria-invalid={errors.confirm ? true : undefined}
-                />
-              </Field>
-              {savePassword.error && <ErrorBox>{savePassword.error.message}</ErrorBox>}
-              {success && <SuccessBox>{success}</SuccessBox>}
-              <button type="submit" disabled={savePassword.isPending || accounts.isPending} className={primaryButton}>
-                {savePassword.isPending ? "Saving…" : hasPassword ? "Change password" : "Set password"}
-              </button>
-            </form>
-          </section>
-        </div>
-
-        <div className="flex items-center justify-end gap-3 border-t border-line bg-slate-50/60 px-6 py-3">
-          {user.role === "admin" && (
-            <button
-              type="button"
-              onClick={() => {
-                onOpenAdmin();
-                onClose();
-              }}
-              className="mr-auto inline-flex min-h-10 items-center text-sm font-medium text-brand-600 hover:underline"
-            >
-              Admin
-            </button>
-          )}
-          <button
-            onClick={onClose}
-            className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:border-slate-300"
-          >
-            Done
-          </button>
         </div>
       </div>
-    </div>
+
+      <div className="space-y-6 overflow-y-auto px-6 py-5">
+        {!user.emailVerified && (
+          <div className="rounded-lg border border-amber-100 bg-amber-50/60 p-3 text-sm text-amber-900">
+            <p>
+              Verify your email to protect your password. Signing in with a magic link on an
+              unverified account removes its password.
+            </p>
+            <button
+              type="button"
+              onClick={() => resendVerification.mutate()}
+              disabled={resendVerification.isPending || resendVerification.isSuccess}
+              className="mt-2 text-sm font-medium text-amber-800 underline disabled:opacity-60"
+            >
+              {resendVerification.isSuccess
+                ? "Verification email sent"
+                : resendVerification.isPending
+                  ? "Sending…"
+                  : "Send verification email"}
+            </button>
+            {resendVerification.error && (
+              <p className="mt-1 text-xs text-red-600">{resendVerification.error.message}</p>
+            )}
+          </div>
+        )}
+
+        <section>
+          <div className="eyebrow mb-2 text-slate-500">Sign-in methods</div>
+          {accounts.isPending ? (
+            <p className="text-sm text-slate-400">Loading…</p>
+          ) : accounts.error ? (
+            <ErrorBox>{accounts.error.message}</ErrorBox>
+          ) : (
+            <ul className="divide-y divide-line rounded-lg border border-line text-sm">
+              {accounts.data.map((a) => (
+                <li key={a.id} className="flex items-center justify-between px-3 py-2">
+                  <span>{providerLabel[a.providerId] ?? a.providerId}</span>
+                  <span className="font-mono text-[10px] tracking-wider text-emerald-700 uppercase">Linked</span>
+                </li>
+              ))}
+              <li className="flex items-center justify-between px-3 py-2">
+                <span>Magic link</span>
+                <span className="font-mono text-[10px] tracking-wider text-slate-400 uppercase">Always available</span>
+              </li>
+            </ul>
+          )}
+        </section>
+
+        <PasskeysSection hasOtherMethod={hasPassword || hasGoogle} />
+
+        <section>
+          <div className="eyebrow mb-2 text-slate-500">{hasPassword ? "Change password" : "Set a password"}</div>
+          {!hasPassword && !accounts.isPending && (
+            <p className="mb-3 text-sm text-slate-600">
+              Your account has no password yet. Add one to sign in without a link.
+            </p>
+          )}
+          <form className="space-y-3" onSubmit={handleSubmit} noValidate>
+            {hasPassword && (
+              <Field label="Current password" error={errors.currentPassword}>
+                <input
+                  className={inputClass}
+                  type="password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  autoComplete="current-password"
+                  aria-invalid={errors.currentPassword ? true : undefined}
+                />
+              </Field>
+            )}
+            <Field label="New password" error={errors.newPassword}>
+              <input
+                className={inputClass}
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="At least 8 characters"
+                autoComplete="new-password"
+                aria-invalid={errors.newPassword ? true : undefined}
+              />
+            </Field>
+            <Field label="Confirm new password" error={errors.confirm}>
+              <input
+                className={inputClass}
+                type="password"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                autoComplete="new-password"
+                aria-invalid={errors.confirm ? true : undefined}
+              />
+            </Field>
+            {savePassword.error && <ErrorBox>{savePassword.error.message}</ErrorBox>}
+            {success && <SuccessBox>{success}</SuccessBox>}
+            <button type="submit" disabled={savePassword.isPending || accounts.isPending} className={primaryButton}>
+              {savePassword.isPending ? "Saving…" : hasPassword ? "Change password" : "Set password"}
+            </button>
+          </form>
+        </section>
+      </div>
+
+      <div className="flex items-center justify-end gap-3 border-t border-line bg-slate-50/60 px-6 py-3">
+        {user.role === "admin" && (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenAdmin();
+              onClose();
+            }}
+            disabled={busy}
+            className="mr-auto inline-flex min-h-10 items-center text-sm font-medium text-brand-600 hover:underline disabled:opacity-60"
+          >
+            Admin
+          </button>
+        )}
+        <button
+          onClick={onClose}
+          disabled={busy}
+          className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:border-slate-300 disabled:opacity-60"
+        >
+          Done
+        </button>
+      </div>
+    </Modal>
   );
 }
 
@@ -254,6 +251,7 @@ function PasskeysSection({ hasOtherMethod }: { hasOtherMethod: boolean }) {
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["passkeys"] });
 
   const add = useMutation({
+    mutationKey: ACCOUNT_WRITE,
     mutationFn: addPasskey,
     onSuccess: (added) => {
       if (added) refresh();
@@ -261,6 +259,7 @@ function PasskeysSection({ hasOtherMethod }: { hasOtherMethod: boolean }) {
   });
 
   const rename = useMutation({
+    mutationKey: ACCOUNT_WRITE,
     mutationFn: async ({ id, name }: { id: string; name: string }) => {
       const { error } = await authClient.passkey.updatePasskey({ id, name });
       if (error) throw new Error(error.message ?? "Failed to rename passkey");
@@ -269,6 +268,7 @@ function PasskeysSection({ hasOtherMethod }: { hasOtherMethod: boolean }) {
   });
 
   const remove = useMutation({
+    mutationKey: ACCOUNT_WRITE,
     mutationFn: async (id: string) => {
       const { error } = await authClient.passkey.deletePasskey({ id });
       if (error) throw new Error(error.message ?? "Failed to delete passkey");
@@ -315,7 +315,7 @@ function PasskeysSection({ hasOtherMethod }: { hasOtherMethod: boolean }) {
                     onKeyDown={(e) => {
                       if (e.key === "Enter") e.currentTarget.blur();
                       if (e.key === "Escape") {
-                        e.stopPropagation(); // keep the panel open
+                        e.preventDefault(); // keep the panel open
                         cancelEdit.current = true;
                         e.currentTarget.blur();
                       }
@@ -379,6 +379,7 @@ function PasskeysSection({ hasOtherMethod }: { hasOtherMethod: boolean }) {
                   <div className="mt-2 flex gap-2">
                     <button
                       type="button"
+                      autoFocus
                       onClick={() => setConfirmId(null)}
                       className="rounded-lg border border-line bg-white px-2.5 py-1 text-[13px] font-medium text-slate-700 hover:border-slate-300"
                     >

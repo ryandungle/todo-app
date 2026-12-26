@@ -399,6 +399,7 @@ function ActionDialog({ pending, onCancel, onDone }: { pending: Pending; onCance
       return (
         <ConfirmDialog
           tone="brand"
+          destructive={!make}
           title={make ? `Make ${user.name} an admin?` : `Remove admin from ${user.name}?`}
           confirmLabel={make ? "Make admin" : "Remove admin"}
           onCancel={onCancel}

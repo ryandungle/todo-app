@@ -1,9 +1,10 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Actor, List, Todo, UpdateTodoInput } from "../shared/schemas";
 import { api } from "./api";
 import { useFailures } from "./failures";
 import { keys } from "./queryKeys";
+import { countByFilter } from "./tasks";
 import { isPendingTodo, placeholderTodo, uniqueTodos, type TodoWrite } from "./todoCache";
 import { hasUnsavedWrites, reload, todoWriteOptions, todosQuery, writesSettled } from "./todoSync";
 
@@ -129,6 +130,24 @@ export function useMergeLists() {
 // ---------------------------------------------------------------------------
 // Members
 // ---------------------------------------------------------------------------
+
+/**
+ * The members of each of these lists, in order, fetched anew. Undefined while any of them is being fetched, so a cached
+ * answer is never shown as current.
+ */
+export function useMembersOf(listIds: string[]) {
+  return useQueries({
+    queries: listIds.map((id) => ({
+      queryKey: keys.members(id),
+      queryFn: () => api.members.list(id),
+      staleTime: 0,
+      // Room events already report changes. Fetching on every return to the tab would only make the warning blink.
+      refetchOnWindowFocus: false,
+    })),
+    combine: (results) =>
+      results.every((r) => r.data && !r.isError && r.fetchStatus === "idle") ? results.map((r) => r.data!) : undefined,
+  });
+}
 
 export function useMembers(listId: string) {
   const queryClient = useQueryClient();
@@ -274,10 +293,6 @@ export function useTodos(listId: string) {
     hasData: query.dataUpdatedAt !== 0,
     isFetching: query.isFetching,
     error: query.error,
-    counts: {
-      all: todos.length,
-      active: todos.filter((t) => !t.completed).length,
-      completed: todos.filter((t) => t.completed).length,
-    },
+    counts: countByFilter(todos),
   };
 }

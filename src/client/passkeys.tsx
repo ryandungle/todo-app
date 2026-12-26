@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { authClient } from "./auth-client";
+import { storage } from "./storage";
 
 export const LAST_SIGN_IN_KEY = "taskflow:lastSignIn";
 export const NUDGE_HIDDEN_KEY = "taskflow:passkeyNudgeHiddenUntil";
@@ -17,7 +18,7 @@ export const shortDate = (date: Date | string) =>
 export function captureMagicLinkSignIn() {
   const url = new URL(location.href);
   if (url.searchParams.get("signedIn") !== "magic-link") return;
-  localStorage.setItem(LAST_SIGN_IN_KEY, "magic-link");
+  storage.set(LAST_SIGN_IN_KEY, "magic-link");
   url.searchParams.delete("signedIn");
   history.replaceState(null, "", url.pathname + url.search + url.hash);
 }

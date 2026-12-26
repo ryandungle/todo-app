@@ -30,3 +30,8 @@
 @utility eyebrow {
   @apply font-mono text-[10px] tracking-[0.2em] uppercase;
 }
+
+/* A modal dialog makes the page inert but doesn't stop the wheel or a swipe from scrolling it. */
+body:has(dialog:modal) main {
+  overflow: hidden;
+}
