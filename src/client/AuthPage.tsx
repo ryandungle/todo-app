@@ -95,6 +95,15 @@ export function AuthPage() {
     }
   };
 
+  // Back from Google can restore this page from the back/forward cache, still busy from the redirect.
+  useEffect(() => {
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setSubmitting(false);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
+
   // autoFill: conditional UI, the browser offers saved passkeys in the email field's suggestions.
   const handlePasskey = async (autoFill: boolean) => {
     if (!autoFill) {
