@@ -37,21 +37,21 @@ export function Header({ title, onOpenMenu, children }: Props) {
           </svg>
         </button>
         <div>
-        <div className="eyebrow font-semibold text-brand-600">TaskFlow</div>
-        <div className="flex items-center gap-3">
-          <h1 className="text-lg font-semibold">{title}</h1>
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-              busy ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"
-            }`}
-          >
-            <span className={`size-1.5 rounded-full ${busy ? "bg-amber-500" : "bg-emerald-500"}`} />
-            {busy ? "Syncing" : "Synced"}
-          </span>
-        </div>
-        <div className="mt-0.5 text-xs text-slate-500">
-          {date} · <span className="font-mono text-brand-600">{time}</span>
-        </div>
+          <div className="eyebrow font-semibold text-brand-600">TaskFlow</div>
+          <div className="flex items-center gap-3">
+            <h1 className="text-lg font-semibold">{title}</h1>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                busy ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"
+              }`}
+            >
+              <span className={`size-1.5 rounded-full ${busy ? "bg-amber-500" : "bg-emerald-500"}`} />
+              {busy ? "Syncing" : "Synced"}
+            </span>
+          </div>
+          <div className="mt-0.5 text-xs text-slate-500">
+            {date} · <span className="font-mono text-brand-600">{time}</span>
+          </div>
         </div>
       </div>
 

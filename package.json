@@ -8,6 +8,8 @@
     "preview": "vite preview",
     "check": "tsc --noEmit",
     "test": "vitest run",
+    "format": "biome format --write",
+    "format:check": "biome format",
     "deploy:guard": "changes=$(git status --porcelain) && test -z \"$changes\" || { echo 'Refusing to deploy: uncommitted changes (or git status failed). Commit or stash them first.' >&2; exit 1; }",
     "deploy": "pnpm run deploy:guard && pnpm run check && pnpm test && pnpm run build && pnpm run db:migrate:remote && wrangler deploy",
     "db:migrate:local": "wrangler d1 migrations apply todo-db --local",
@@ -26,6 +28,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "@cloudflare/vite-plugin": "^1.13.0",
     "@cloudflare/vitest-plugin": "^1.13.2",
     "@tailwindcss/vite": "^4.1.0",

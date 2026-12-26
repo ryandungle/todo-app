@@ -63,7 +63,10 @@ export const cspReport = new Hono().post(
     if (type && REPORT_TYPES.includes(type)) {
       // Decoded by hand: workerd warns when .text() or .json() reads application/csp-report.
       const payload = parseJson(new TextDecoder().decode(await c.req.arrayBuffer()));
-      const summaries = violations(payload).slice(0, MAX_REPORTS).map(summarize).filter((s) => s !== null);
+      const summaries = violations(payload)
+        .slice(0, MAX_REPORTS)
+        .map(summarize)
+        .filter((s) => s !== null);
       // One line per request, so a single request can't flood the log.
       if (summaries.length > 0) console.warn("[csp]", JSON.stringify(summaries));
     }

@@ -81,7 +81,10 @@ app.all("/auth/*", async (c) => {
   const res = await getAuth(c.env).auth.handler(c.req.raw);
   // A banned user's magic link fails at session creation, which Better Auth returns as JSON, not a redirect.
   if (res.status === 403 && c.req.path === "/api/auth/magic-link/verify") {
-    const body = (await res.clone().json().catch(() => null)) as { code?: string } | null;
+    const body = (await res
+      .clone()
+      .json()
+      .catch(() => null)) as { code?: string } | null;
     if (body?.code === "BANNED_USER") return c.redirect("/?error=BANNED_USER");
   }
   return res;

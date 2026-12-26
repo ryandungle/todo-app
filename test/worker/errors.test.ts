@@ -101,7 +101,10 @@ const signUp = (email: string, database?: D1Database) =>
 async function googleCallback(email: string, database: D1Database) {
   const start = await request(null, "POST", "/auth/sign-in/social", { body: { provider: "google", callbackURL: "/" } });
   const { url } = (await start.json()) as { url: string };
-  const cookie = start.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+  const cookie = start.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
   const part = (value: unknown) => btoa(JSON.stringify(value)).replace(/=+$/, "");
   const idToken = `${part({ alg: "RS256" })}.${part({ sub: email, email, email_verified: true, name: "Secret Name" })}.s`;
   vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
@@ -111,7 +114,12 @@ async function googleCallback(email: string, database: D1Database) {
   return send(null, "GET", path, { headers: { Cookie: cookie }, db: database });
 }
 
-type Failure = [name: string, query: RegExp, run: (email: string, database: D1Database) => Promise<{ status: number }>, status: number];
+type Failure = [
+  name: string,
+  query: RegExp,
+  run: (email: string, database: D1Database) => Promise<{ status: number }>,
+  status: number,
+];
 
 it.each<Failure>([
   ["saving a new password", /^insert into "account"/i, signUp, 500],
@@ -120,8 +128,7 @@ it.each<Failure>([
   [
     "looking up an email at sign-in",
     /from "user"/i,
-    (email, database) =>
-      send(null, "POST", "/auth/sign-in/email", { body: { email, password: PASSWORD }, db: database }),
+    (email, database) => send(null, "POST", "/auth/sign-in/email", { body: { email, password: PASSWORD }, db: database }),
     500,
   ],
   ["looking up a Google account", /from "account"/i, googleCallback, 302],

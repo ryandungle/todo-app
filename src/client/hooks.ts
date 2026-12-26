@@ -27,8 +27,7 @@ export function useOverview() {
 // Lists
 // ---------------------------------------------------------------------------
 
-const invalidateLists = (queryClient: QueryClient) =>
-  queryClient.invalidateQueries({ queryKey: keys.lists, exact: true });
+const invalidateLists = (queryClient: QueryClient) => queryClient.invalidateQueries({ queryKey: keys.lists, exact: true });
 
 /** Drops lists I no longer have right away, so their panels unmount before any refetch could 404. */
 function dropLists(queryClient: QueryClient, listIds: string[]) {
@@ -49,8 +48,7 @@ export function useLists() {
 
   const create = useMutation({ mutationFn: api.lists.create, onSuccess: invalidate, onError });
   const rename = useMutation({
-    mutationFn: ({ listId, name }: { listId: string; name: string }) =>
-      api.lists.rename(listId, name),
+    mutationFn: ({ listId, name }: { listId: string; name: string }) => api.lists.rename(listId, name),
     onSuccess: invalidate,
     onError,
   });
@@ -64,8 +62,7 @@ export function useLists() {
     onError,
   });
   const leave = useMutation({
-    mutationFn: ({ listId, userId }: { listId: string; userId: string }) =>
-      api.members.remove(listId, userId),
+    mutationFn: ({ listId, userId }: { listId: string; userId: string }) => api.members.remove(listId, userId),
     onSuccess: (_data, { listId }) => dropFromCache(listId),
     onError,
   });
@@ -87,9 +84,7 @@ export function useLists() {
 export function useMarkSeen() {
   const queryClient = useQueryClient();
   const setSeen = (listId: string, lastSeenAt: number) =>
-    queryClient.setQueryData<List[]>(keys.lists, (old) =>
-      old?.map((l) => (l.id === listId ? { ...l, lastSeenAt } : l)),
-    );
+    queryClient.setQueryData<List[]>(keys.lists, (old) => old?.map((l) => (l.id === listId ? { ...l, lastSeenAt } : l)));
   return useMutation({
     mutationFn: api.lists.markSeen,
     onMutate: async (listId) => {
@@ -191,10 +186,7 @@ export function useTransferList() {
   return useMutation({
     mutationFn: ({ listId, userId }: { listId: string; userId: string }) => api.lists.transfer(listId, { userId }),
     onSuccess: (_data, { listId }) =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: keys.members(listId) }),
-        invalidateLists(queryClient),
-      ]),
+      Promise.all([queryClient.invalidateQueries({ queryKey: keys.members(listId) }), invalidateLists(queryClient)]),
   });
 }
 

@@ -58,7 +58,11 @@ export async function request(user: TestUser | null, method: string, path: strin
     },
     body,
   }) as Parameters<typeof worker.fetch>[0];
-  const res = await worker.fetch(req, { ...bindings, ...options.env, DB: options.db ?? db, LIST_ROOM: options.rooms ?? bindings.LIST_ROOM }, ctx);
+  const res = await worker.fetch(
+    req,
+    { ...bindings, ...options.env, DB: options.db ?? db, LIST_ROOM: options.rooms ?? bindings.LIST_ROOM },
+    ctx,
+  );
   await waitOnExecutionContext(ctx);
   return res;
 }
@@ -151,5 +155,10 @@ export async function ownership(listId: string) {
 }
 
 export async function count(sql: string, ...params: unknown[]): Promise<number> {
-  return (await db.prepare(`SELECT count(*) AS n FROM ${sql}`).bind(...params).first<number>("n")) ?? 0;
+  return (
+    (await db
+      .prepare(`SELECT count(*) AS n FROM ${sql}`)
+      .bind(...params)
+      .first<number>("n")) ?? 0
+  );
 }

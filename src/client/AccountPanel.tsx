@@ -86,12 +86,7 @@ export function AccountPanel({ user, onClose, onOpenAdmin }: Props) {
   };
 
   return (
-    <Modal
-      labelledBy="account-title"
-      onClose={onClose}
-      locked={busy}
-      className="flex max-w-md flex-col overflow-hidden"
-    >
+    <Modal labelledBy="account-title" onClose={onClose} locked={busy} className="flex max-w-md flex-col overflow-hidden">
       <div className="border-b border-line px-6 py-4">
         <div className="eyebrow text-slate-500">Account</div>
         <h2 id="account-title" className="mt-0.5 text-lg font-semibold break-words">
@@ -100,13 +95,9 @@ export function AccountPanel({ user, onClose, onOpenAdmin }: Props) {
         <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-600">
           <span className="min-w-0 break-words">{user.email}</span>
           {user.emailVerified ? (
-            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
-              Verified
-            </span>
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">Verified</span>
           ) : (
-            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
-              Unverified
-            </span>
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">Unverified</span>
           )}
         </div>
       </div>
@@ -115,8 +106,8 @@ export function AccountPanel({ user, onClose, onOpenAdmin }: Props) {
         {!user.emailVerified && (
           <div className="rounded-lg border border-amber-100 bg-amber-50/60 p-3 text-sm text-amber-900">
             <p>
-              Verify your email to protect your password. Signing in with a magic link on an
-              unverified account removes its password.
+              Verify your email to protect your password. Signing in with a magic link on an unverified account removes its
+              password.
             </p>
             <button
               type="button"
@@ -130,9 +121,7 @@ export function AccountPanel({ user, onClose, onOpenAdmin }: Props) {
                   ? "Sending…"
                   : "Send verification email"}
             </button>
-            {resendVerification.error && (
-              <p className="mt-1 text-xs text-red-600">{resendVerification.error.message}</p>
-            )}
+            {resendVerification.error && <p className="mt-1 text-xs text-red-600">{resendVerification.error.message}</p>}
           </div>
         )}
 
@@ -163,9 +152,7 @@ export function AccountPanel({ user, onClose, onOpenAdmin }: Props) {
         <section>
           <div className="eyebrow mb-2 text-slate-500">{hasPassword ? "Change password" : "Set a password"}</div>
           {!hasPassword && !accounts.isPending && (
-            <p className="mb-3 text-sm text-slate-600">
-              Your account has no password yet. Add one to sign in without a link.
-            </p>
+            <p className="mb-3 text-sm text-slate-600">Your account has no password yet. Add one to sign in without a link.</p>
           )}
           <form className="space-y-3" onSubmit={handleSubmit} noValidate>
             {hasPassword && (
@@ -362,12 +349,17 @@ function PasskeysSection({ hasOtherMethod }: { hasOtherMethod: boolean }) {
                     aria-label={`Delete ${name}`}
                     title="Delete"
                     disabled={remove.isPending}
-                    onClick={() =>
-                      list.length === 1 && !hasOtherMethod ? setConfirmId(p.id) : remove.mutate(p.id)
-                    }
+                    onClick={() => (list.length === 1 && !hasOtherMethod ? setConfirmId(p.id) : remove.mutate(p.id))}
                     className="-my-1.5 -mr-2 flex size-10 items-center justify-center rounded-md text-slate-400 transition hover:bg-red-50 hover:text-red-600 focus-visible:text-red-600 focus-visible:outline-none disabled:opacity-40"
                   >
-                    <svg className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24" aria-hidden="true">
+                    <svg
+                      className="size-4"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={1.8}
+                      viewBox="0 0 24 24"
+                      aria-hidden="true"
+                    >
                       <path strokeLinecap="round" strokeLinejoin="round" d={trashPath} />
                     </svg>
                   </button>

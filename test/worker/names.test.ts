@@ -28,7 +28,10 @@ async function googleSignUp(name: string) {
   const email = `${crypto.randomUUID()}@example.test`;
   const start = await request(null, "POST", "/auth/sign-in/social", { body: { provider: "google", callbackURL: "/" } });
   const { url } = (await start.json()) as { url: string };
-  const cookie = start.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+  const cookie = start.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
 
   // Google's token endpoint is the only outside call; the profile travels in the ID token it returns.
   const encode = (value: unknown) =>
@@ -73,7 +76,10 @@ it("cuts an over-long name from a magic-link sign-up", async () => {
   const sent = await send(null, "POST", "/auth/sign-in/magic-link", { body: { email, name: LONG, callbackURL: "/" } });
   expect(sent.status).toBe(200);
   // In development the emailed link is printed to the log.
-  const link = log.mock.calls.flat().join(" ").match(/http\S+\/api(\/auth\/magic-link\/verify\S+)/)![1]!;
+  const link = log.mock.calls
+    .flat()
+    .join(" ")
+    .match(/http\S+\/api(\/auth\/magic-link\/verify\S+)/)![1]!;
   const res = await request(null, "GET", link);
   expect([res.status, res.headers.get("location")]).toEqual([302, "http://localhost:5173/"]);
   expect(await nameOf(email)).toBe(LONG.slice(1));

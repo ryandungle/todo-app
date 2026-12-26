@@ -45,7 +45,9 @@ const { server, api } = vi.hoisted(() => {
       list: vi.fn(),
       overview: () =>
         read("overview", () => ({
-          todos: Object.entries(server.todos).flatMap(([listId, todos]) => todos.map((t) => ({ ...t, listId, listName: listId }))),
+          todos: Object.entries(server.todos).flatMap(([listId, todos]) =>
+            todos.map((t) => ({ ...t, listId, listName: listId })),
+          ),
         })),
     },
     todos: {
@@ -91,7 +93,10 @@ const row = (id: string): Todo => ({
 
 let client: QueryClient;
 const mutate = (write: TodoWrite) =>
-  client.getMutationCache().build(client, client.defaultMutationOptions(todoWriteOptions(client, me))).execute(write);
+  client
+    .getMutationCache()
+    .build(client, client.defaultMutationOptions(todoWriteOptions(client, me)))
+    .execute(write);
 const toggle = (completed: boolean) => mutate({ type: "update", listId: "A", id: "x", patch: { completed } });
 const inList = () => client.getQueryData<Todo[]>(keys.todos("A"))!;
 const inOverview = () => client.getQueryData<Overview>(keys.overview)!.todos;
@@ -109,7 +114,9 @@ const releaseFetches = async () => {
 };
 /** Puts the overview on screen, loaded from the server. */
 const showOverview = async () => {
-  new QueryObserver<unknown>(client, { queryKey: keys.overview, queryFn: api.lists.overview, staleTime: 0 }).subscribe(() => {});
+  new QueryObserver<unknown>(client, { queryKey: keys.overview, queryFn: api.lists.overview, staleTime: 0 }).subscribe(
+    () => {},
+  );
   await tick();
   server.log = [];
 };
@@ -148,7 +155,11 @@ describe("todo writes", () => {
     await land();
     await done;
     expect(inList().map((t) => t.id)).toEqual(["id-milk", "x", "y"]);
-    expect(inOverview().map((t) => t.id).sort()).toEqual(["id-milk", "x", "y"]);
+    expect(
+      inOverview()
+        .map((t) => t.id)
+        .sort(),
+    ).toEqual(["id-milk", "x", "y"]);
     expect(fetches()).toBe(0);
   });
 
@@ -163,11 +174,7 @@ describe("todo writes", () => {
     }
     await all;
     expect(shown).toEqual([true, true, true, true]);
-    expect(server.log).toEqual([
-      'update {"completed":true}',
-      'update {"completed":false}',
-      'update {"completed":true}',
-    ]);
+    expect(server.log).toEqual(['update {"completed":true}', 'update {"completed":false}', 'update {"completed":true}']);
     expect(server.todos.A![0]!.completed).toBe(true);
   });
 
@@ -215,7 +222,11 @@ describe("todo writes", () => {
       ["x", false],
       ["renamed", false],
     ]);
-    expect(inOverview().map((t) => t.title).sort()).toEqual(["renamed", "x"]);
+    expect(
+      inOverview()
+        .map((t) => t.title)
+        .sort(),
+    ).toEqual(["renamed", "x"]);
     await land();
     await renamed;
   });
@@ -253,7 +264,10 @@ describe("todo writes", () => {
     server.failNext = true;
     await land();
     await failed;
-    expect([inList(), inOverview()].map((todos) => todos.map((t) => t.id).sort())).toEqual([["x", "y"], ["x", "y"]]);
+    expect([inList(), inOverview()].map((todos) => todos.map((t) => t.id).sort())).toEqual([
+      ["x", "y"],
+      ["x", "y"],
+    ]);
     await tick(80);
     const done = remove();
     await tick();

@@ -134,13 +134,13 @@ export function createAuth(env: Bindings, db: Db) {
       : {},
     plugins: [
       ...(caps.turnstileSiteKey
-        ? [
+        ? ([
             captcha({
               provider: "cloudflare-turnstile",
               secretKey: env.TURNSTILE_SECRET_KEY!,
               endpoints: CAPTCHA_ENDPOINTS,
             }),
-          ] as const
+          ] as const)
         : ([] as const)),
       magicLink({
         expiresIn: 60 * 15,
@@ -210,9 +210,7 @@ export function createAuth(env: Bindings, db: Db) {
               db
                 .update(listMember)
                 .set({ role: "owner" })
-                .where(
-                  and(sql`${listMember.listId} IN ${ownedLists}`, sql`${listMember.userId} = ${heir(listMember.listId)}`),
-                ),
+                .where(and(sql`${listMember.listId} IN ${ownedLists}`, sql`${listMember.userId} = ${heir(listMember.listId)}`)),
               db
                 .update(list)
                 .set({ ownerId: sql`${heir(list.id)}` })

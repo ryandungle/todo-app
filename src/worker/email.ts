@@ -28,7 +28,8 @@ export const emailTemplates = {
     subject: "Reset your TaskFlow password",
     eyebrow: "Password reset",
     heading: "Choose a new password",
-    intro: "We received a request to reset the password for this account. Click below to pick a new one. The link expires in 1 hour.",
+    intro:
+      "We received a request to reset the password for this account. Click below to pick a new one. The link expires in 1 hour.",
     buttonLabel: "Reset password",
   }),
   verifyEmail: (to: string, url: string): Email => ({

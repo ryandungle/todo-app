@@ -26,9 +26,7 @@ export function DashboardView({ lists, roomStatuses }: Props) {
   return (
     <section>
       {error && (
-        <p className="mb-4 rounded-lg border border-red-100 bg-red-50 px-4 py-2 text-sm text-red-700">
-          {error.message}
-        </p>
+        <p className="mb-4 rounded-lg border border-red-100 bg-red-50 px-4 py-2 text-sm text-red-700">{error.message}</p>
       )}
 
       <Summary todos={todos} eyebrow={eyebrow} subject="You" roomStatus={roomStatus} />

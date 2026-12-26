@@ -45,7 +45,10 @@ const network = async (url: string, init: RequestInit): Promise<Response> => {
 
 const client = createQueryClient();
 const mutate = (write: TodoWrite) =>
-  client.getMutationCache().build(client, client.defaultMutationOptions(todoWriteOptions(client, me))).execute(write);
+  client
+    .getMutationCache()
+    .build(client, client.defaultMutationOptions(todoWriteOptions(client, me)))
+    .execute(write);
 const tick = (id: string) => mutate({ type: "update", listId: "A", id, patch: { completed: true } });
 const add = (title: string) => mutate({ type: "create", listId: "A", placeholder: placeholderTodo(title, me) });
 const shown = () => client.getQueryData<Todo[]>(keys.todos("A"))!.map((t) => `${t.id}${t.completed ? " done" : ""}`);
@@ -106,7 +109,9 @@ it("a hung add that didn't land fails and takes its row away", async () => {
 
 it("times out while the body is still arriving, and leaves a caller's own abort alone", async () => {
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
-    const body = new ReadableStream({ start: (c) => init.signal!.addEventListener("abort", () => c.error(init.signal!.reason)) });
+    const body = new ReadableStream({
+      start: (c) => init.signal!.addEventListener("abort", () => c.error(init.signal!.reason)),
+    });
     return new Response(body);
   });
   await expect(api.todos.list("A")).rejects.toThrow("The server took too long to answer.");

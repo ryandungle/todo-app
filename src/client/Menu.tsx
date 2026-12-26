@@ -165,7 +165,13 @@ export function Menu({ items, align = "left", children }: Props) {
                 {item.icon && <span className="size-4 shrink-0 text-slate-500">{item.icon}</span>}
                 <span className="flex-1">{item.label}</span>
                 {item.selected && (
-                  <svg className="size-4 shrink-0 text-brand-600" fill="none" stroke="currentColor" strokeWidth={2.2} viewBox="0 0 24 24">
+                  <svg
+                    className="size-4 shrink-0 text-brand-600"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2.2}
+                    viewBox="0 0 24 24"
+                  >
                     <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                   </svg>
                 )}

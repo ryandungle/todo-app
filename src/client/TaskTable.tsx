@@ -156,8 +156,7 @@ export function TaskTable({ list, lists, me, addInputRef, roomStatus, onShare, o
             </span>
           </div>
           <div className="text-xs text-slate-500">
-            {list.memberCount > 1 ? `${list.memberCount} members` : "just you"} · {counts.all}{" "}
-            task{counts.all === 1 ? "" : "s"}
+            {list.memberCount > 1 ? `${list.memberCount} members` : "just you"} · {counts.all} task{counts.all === 1 ? "" : "s"}
           </div>
           <FailureNote at={`rename:${list.id}`} />
         </div>
@@ -195,7 +194,14 @@ export function TaskTable({ list, lists, me, addInputRef, roomStatus, onShare, o
             align="right"
             items={[
               ...(narrow
-                ? [{ label: "Clear completed", icon: <CheckCircleIcon />, disabled: counts.completed === 0, onSelect: () => actions.clearCompleted(list) }]
+                ? [
+                    {
+                      label: "Clear completed",
+                      icon: <CheckCircleIcon />,
+                      disabled: counts.completed === 0,
+                      onSelect: () => actions.clearCompleted(list),
+                    },
+                  ]
                 : []),
               ...(isOwner
                 ? [
@@ -217,9 +223,23 @@ export function TaskTable({ list, lists, me, addInputRef, roomStatus, onShare, o
                 : []),
               { label: isOwner ? "Share & members" : "Members", icon: <UsersIcon />, onSelect: onShare },
               ...(isOwner
-                ? [{ label: "Delete list", icon: <TrashIcon />, danger: true, separator: true, onSelect: () => setConfirm("delete") }]
+                ? [
+                    {
+                      label: "Delete list",
+                      icon: <TrashIcon />,
+                      danger: true,
+                      separator: true,
+                      onSelect: () => setConfirm("delete"),
+                    },
+                  ]
                 : [
-                    { label: "Leave list", icon: <LeaveIcon />, danger: true, separator: true, onSelect: () => setConfirm("leave") },
+                    {
+                      label: "Leave list",
+                      icon: <LeaveIcon />,
+                      danger: true,
+                      separator: true,
+                      onSelect: () => setConfirm("leave"),
+                    },
                     { label: "Delete list (owner only)", icon: <TrashIcon />, disabled: true, onSelect: () => {} },
                   ]),
             ]}
@@ -303,9 +323,7 @@ export function TaskTable({ list, lists, me, addInputRef, roomStatus, onShare, o
       </form>
 
       {(formError || error) && (
-        <p className="border-b border-red-100 bg-red-50 px-5 py-2 text-sm text-red-700">
-          {formError ?? error?.message}
-        </p>
+        <p className="border-b border-red-100 bg-red-50 px-5 py-2 text-sm text-red-700">{formError ?? error?.message}</p>
       )}
 
       <div>
@@ -345,7 +363,11 @@ export function TaskTable({ list, lists, me, addInputRef, roomStatus, onShare, o
 function MergeIcon() {
   return (
     <svg className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
-      <path strokeLinecap="round" strokeLinejoin="round" d="M7 4v4a5 5 0 005 5h0a5 5 0 015 5v2M17 4v4a5 5 0 01-5 5M12 13v7m-3-3l3 3 3-3" />
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M7 4v4a5 5 0 005 5h0a5 5 0 015 5v2M17 4v4a5 5 0 01-5 5M12 13v7m-3-3l3 3 3-3"
+      />
     </svg>
   );
 }
@@ -353,7 +375,11 @@ function MergeIcon() {
 function UsersIcon() {
   return (
     <svg className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
-      <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"
+      />
     </svg>
   );
 }
@@ -361,7 +387,11 @@ function UsersIcon() {
 function LeaveIcon() {
   return (
     <svg className="size-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
-      <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
+      />
     </svg>
   );
 }

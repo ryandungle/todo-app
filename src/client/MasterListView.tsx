@@ -71,9 +71,7 @@ export function MasterListView({ lists, me }: { lists: List[]; me: Actor }) {
               items={adder.similar}
               heading="Already on your lists"
               onPick={adder.pick}
-              renderMeta={(t) => (
-                <ListTag listId={t.listId} name={t.listName} className="shrink-0" />
-              )}
+              renderMeta={(t) => <ListTag listId={t.listId} name={t.listName} className="shrink-0" />}
             />
           )}
         </div>

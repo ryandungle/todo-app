@@ -99,8 +99,7 @@ describe("patching the overview", () => {
 
   it("ends up with a moved todo in its new list, whichever list arrives first", () => {
     const from = (o: Overview) => overviewWithList(o, list("A"), [todo("a", { createdAt: 3 })]);
-    const to = (o: Overview) =>
-      overviewWithList(o, list("B"), [todo("x", { createdAt: 2 }), todo("b", { createdAt: 1 })]);
+    const to = (o: Overview) => overviewWithList(o, list("B"), [todo("x", { createdAt: 2 }), todo("b", { createdAt: 1 })]);
     expect(places(from(to(overview)))).toEqual(["a@A", "x@B", "b@B"]);
     expect(places(to(from(overview)))).toEqual(["a@A", "x@B", "b@B"]);
     // Halfway, with only the new list in: counted once, already in the new list.

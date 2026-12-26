@@ -55,10 +55,7 @@ async function fail(res: { status: number; json(): Promise<unknown> }, fallback:
   // Session gone (signed out elsewhere, banned): refetch it so useAuth drops to the sign-in page.
   if (res.status === 401) authClient.$store.notify("$sessionSignal");
   const body = await res.json().catch(() => null);
-  const message =
-    body && typeof body === "object" && "error" in body && typeof body.error === "string"
-      ? body.error
-      : fallback;
+  const message = body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : fallback;
   throw res.status >= 500 ? new UncertainError(message) : new Error(message);
 }
 

@@ -87,7 +87,9 @@ async function run(seed: number, { writeFailRate = 0, fetchFailRate = 0, ownEven
   api.lists = {
     list: () =>
       read(() =>
-        LISTS.map((id): List => ({ id, name: id, ownerId: "me", role: "owner", memberCount: 2, createdAt: 0, lastSeenAt: null })),
+        LISTS.map(
+          (id): List => ({ id, name: id, ownerId: "me", role: "owner", memberCount: 2, createdAt: 0, lastSeenAt: null }),
+        ),
       ),
     overview: () =>
       read((): Overview => ({ todos: LISTS.flatMap((l) => db[l]!.map((t) => ({ ...t, listId: l, listName: l }))) })),
@@ -110,7 +112,12 @@ async function run(seed: number, { writeFailRate = 0, fetchFailRate = 0, ownEven
   unreliable = true;
 
   const options = client.defaultMutationOptions(todoWriteOptions(client, me));
-  const mutate = (w: TodoWrite) => void client.getMutationCache().build(client, options).execute(w).catch(() => {});
+  const mutate = (w: TodoWrite) =>
+    void client
+      .getMutationCache()
+      .build(client, options)
+      .execute(w)
+      .catch(() => {});
   const onScreen = (): OverviewTodo[] => uniqueTodos(client.getQueryData<Overview>(keys.overview)!).todos;
 
   const iAct = () => {
@@ -118,10 +125,12 @@ async function run(seed: number, { writeFailRate = 0, fetchFailRate = 0, ownEven
     const target = oneOf(onScreen().filter((t) => !isPendingTodo(t)));
     const kind = random();
     if (kind < 0.2 || !target) mutate({ type: "create", listId, placeholder: placeholderTodo(`n${count}`, me) });
-    else if (kind < 0.55) mutate({ type: "update", listId: target.listId, id: target.id, patch: { completed: !target.completed } });
+    else if (kind < 0.55)
+      mutate({ type: "update", listId: target.listId, id: target.id, patch: { completed: !target.completed } });
     else if (kind < 0.65) mutate({ type: "update", listId: target.listId, id: target.id, patch: { title: `r${below(99)}` } });
     else if (kind < 0.77) mutate({ type: "remove", listId: target.listId, id: target.id });
-    else if (kind < 0.92 && listId !== target.listId) mutate({ type: "move", listId: target.listId, todo: target, toListId: listId });
+    else if (kind < 0.92 && listId !== target.listId)
+      mutate({ type: "move", listId: target.listId, todo: target, toListId: listId });
     else mutate({ type: "clearCompleted", listId });
   };
   const theyAct = () => {

@@ -70,7 +70,9 @@ export function DuplicateNote<T extends Todo>({
 }) {
   if (exactActive) {
     return (
-      <p className={`${className} text-xs text-amber-700`}>“{exactActive.title}” is already on {where(exactActive)} and still active.</p>
+      <p className={`${className} text-xs text-amber-700`}>
+        “{exactActive.title}” is already on {where(exactActive)} and still active.
+      </p>
     );
   }
   if (exactDone) {

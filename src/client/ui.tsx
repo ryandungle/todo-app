@@ -17,17 +17,11 @@ export function Field({ label, error, children }: { label: string; error?: strin
 }
 
 export function ErrorBox({ children }: { children: ReactNode }) {
-  return (
-    <p className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">{children}</p>
-  );
+  return <p className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">{children}</p>;
 }
 
 export function SuccessBox({ children }: { children: ReactNode }) {
-  return (
-    <p className="rounded-lg border border-emerald-100 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
-      {children}
-    </p>
-  );
+  return <p className="rounded-lg border border-emerald-100 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{children}</p>;
 }
 
 export function LinkButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {

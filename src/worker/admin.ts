@@ -83,18 +83,20 @@ export const admin = new Hono<Env>()
       .leftJoin(keys, eq(keys.userId, user.id))
       .orderBy(desc(user.createdAt));
 
-    const users = rows.map(({ google, password, passkeys, ...row }): AdminUser => ({
-      ...row,
-      banned: row.banned ?? false,
-      lastSeenAt: row.lastSeenAt ?? null,
-      // No Google, password or passkey means the only way they could have got in is a magic link.
-      signInMethods: {
-        google: google === 1,
-        password: password === 1,
-        passkeys,
-        magicLink: google !== 1 && password !== 1 && passkeys === 0,
-      },
-    }));
+    const users = rows.map(
+      ({ google, password, passkeys, ...row }): AdminUser => ({
+        ...row,
+        banned: row.banned ?? false,
+        lastSeenAt: row.lastSeenAt ?? null,
+        // No Google, password or passkey means the only way they could have got in is a magic link.
+        signInMethods: {
+          google: google === 1,
+          password: password === 1,
+          passkeys,
+          magicLink: google !== 1 && password !== 1 && passkeys === 0,
+        },
+      }),
+    );
     return c.json(users);
   })
 

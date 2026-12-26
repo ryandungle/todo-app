@@ -14,9 +14,7 @@ export type AuthUser = {
 };
 
 type AuthState =
-  | { status: "loading"; user: null }
-  | { status: "signed-out"; user: null }
-  | { status: "signed-in"; user: AuthUser };
+  { status: "loading"; user: null } | { status: "signed-out"; user: null } | { status: "signed-in"; user: AuthUser };
 
 export function useAuth(): AuthState & { signOut: () => Promise<void> } {
   const session = useSession();

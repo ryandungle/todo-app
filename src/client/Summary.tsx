@@ -66,7 +66,9 @@ export function Summary({ todos, eyebrow, subject, roomStatus }: Props) {
         </div>
 
         <p className="mt-3 max-w-2xl text-2xl leading-snug font-semibold sm:text-3xl">
-          <span className="text-slate-300">{subject} {subject === "You" ? "have" : "has"} </span>
+          <span className="text-slate-300">
+            {subject} {subject === "You" ? "have" : "has"}{" "}
+          </span>
           <span className="text-white">{total}</span>
           <span className="text-slate-300"> task{total === 1 ? "" : "s"}, and </span>
           <span className="text-accent-400">{rate}%</span>
@@ -116,9 +118,7 @@ export function Summary({ todos, eyebrow, subject, roomStatus }: Props) {
           <div>
             <div className="eyebrow text-slate-400">Tasks remaining</div>
             <div className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">{remaining}</div>
-            <div className="mt-1 text-sm text-slate-400">
-              {remaining === 0 ? "Inbox zero — nice work" : "Waiting on you"}
-            </div>
+            <div className="mt-1 text-sm text-slate-400">{remaining === 0 ? "Inbox zero — nice work" : "Waiting on you"}</div>
           </div>
           <div>
             <div className="eyebrow text-slate-400">Added today</div>

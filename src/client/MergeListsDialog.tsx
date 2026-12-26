@@ -70,8 +70,7 @@ export function MergeListsDialog({ target, lists, onClose }: Props) {
           : null;
   const summary = `${target.name} will have ${plural(total, "item")} (${plural(plan.removeIds.length, "duplicate")} removed). ${joinNames(sources.map((l) => l.name))} will be deleted.`;
 
-  const toggle = (id: string) =>
-    setSelected((prev) => (prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]));
+  const toggle = (id: string) => setSelected((prev) => (prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]));
 
   const confirm = () =>
     void afterWrites([target.id, ...selected], () =>
@@ -102,8 +101,8 @@ export function MergeListsDialog({ target, lists, onClose }: Props) {
           <div>
             <div className="eyebrow mb-2 text-slate-500">Merge into the open list</div>
             <p className="mb-3 text-sm text-slate-600">
-              Items from the lists you pick move into <span className="font-medium text-slate-800">{target.name}</span>.
-              Those lists are then deleted.
+              Items from the lists you pick move into <span className="font-medium text-slate-800">{target.name}</span>. Those
+              lists are then deleted.
             </p>
             <ul className="divide-y divide-line rounded-lg border border-line">
               {candidates.map((l) => (
@@ -162,9 +161,7 @@ export function MergeListsDialog({ target, lists, onClose }: Props) {
           <div className="space-y-3">
             <div className="eyebrow text-slate-500">Confirm</div>
             <p className="text-sm text-slate-800">{summary}</p>
-            {warning && (
-              <p className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">{warning}</p>
-            )}
+            {warning && <p className="rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">{warning}</p>}
             <p className="text-xs text-slate-500">This can't be undone.</p>
             {merge.error && <ErrorBox>{merge.error.message}</ErrorBox>}
           </div>

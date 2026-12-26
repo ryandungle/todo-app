@@ -33,8 +33,7 @@ function useIsNarrow() {
   return narrow;
 }
 
-const dateFmt = (ms: number) =>
-  new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+const dateFmt = (ms: number) => new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
 function ago(ms: number | null): string {
   if (ms === null) return "Never";
@@ -194,83 +193,103 @@ export function AdminView({ me }: { me: { id: string } }) {
 
   return (
     <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
-            <div className="flex flex-1 items-baseline gap-2">
-              <h2 className="text-xl font-semibold">Users</h2>
-              <span className="font-mono text-xs text-slate-400">
-                {q ? `${shown.length} of ${all.length}` : all.length}
-              </span>
-            </div>
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name or email"
-              aria-label="Search users"
-              className={`${inputClass} min-h-10 basis-full sm:basis-72`}
-            />
-          </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
+        <div className="flex flex-1 items-baseline gap-2">
+          <h2 className="text-xl font-semibold">Users</h2>
+          <span className="font-mono text-xs text-slate-400">{q ? `${shown.length} of ${all.length}` : all.length}</span>
+        </div>
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search name or email"
+          aria-label="Search users"
+          className={`${inputClass} min-h-10 basis-full sm:basis-72`}
+        />
+      </div>
 
-          <div className="rounded-xl border border-line bg-white">
-            {users.isPending ? (
-              <p className="px-5 py-10 text-center text-sm text-slate-400">Loading…</p>
-            ) : users.error ? (
-              <p className="px-5 py-10 text-center text-sm text-red-600">{users.error.message}</p>
-            ) : shown.length === 0 ? (
-              <p className="px-5 py-10 text-center text-sm text-slate-400">
-                {q ? `No users match “${search.trim()}”.` : "No users yet."}
-              </p>
-            ) : narrow ? (
-              <div className="divide-y divide-line">
-                {shown.map((u) => (
-                  <div key={u.id} className={`p-3.5 ${isBanned(u) ? "opacity-75" : ""}`}>
-                    <div className="flex items-center gap-2">
-                      <div className="min-w-0 flex-1">
-                        <NameCell user={u} isMe={u.id === me.id} />
-                      </div>
-                      <RowMenu user={u} isMe={u.id === me.id} onPick={pick(u)} />
-                    </div>
-                    <dl className="mt-2.5 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 text-[13px]">
-                      <CardRow label="Sign-in"><Methods user={u} /></CardRow>
-                      <CardRow label="Lists"><ListsText user={u} /></CardRow>
-                      <CardRow label="Quota"><QuotaText user={u} /></CardRow>
-                      <CardRow label="Joined">{dateFmt(u.createdAt)}</CardRow>
-                      <CardRow label="Seen">{ago(u.lastSeenAt)}</CardRow>
-                      <CardRow label="Status"><StatusBadge user={u} /></CardRow>
-                    </dl>
+      <div className="rounded-xl border border-line bg-white">
+        {users.isPending ? (
+          <p className="px-5 py-10 text-center text-sm text-slate-400">Loading…</p>
+        ) : users.error ? (
+          <p className="px-5 py-10 text-center text-sm text-red-600">{users.error.message}</p>
+        ) : shown.length === 0 ? (
+          <p className="px-5 py-10 text-center text-sm text-slate-400">
+            {q ? `No users match “${search.trim()}”.` : "No users yet."}
+          </p>
+        ) : narrow ? (
+          <div className="divide-y divide-line">
+            {shown.map((u) => (
+              <div key={u.id} className={`p-3.5 ${isBanned(u) ? "opacity-75" : ""}`}>
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <NameCell user={u} isMe={u.id === me.id} />
                   </div>
-                ))}
+                  <RowMenu user={u} isMe={u.id === me.id} onPick={pick(u)} />
+                </div>
+                <dl className="mt-2.5 grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 text-[13px]">
+                  <CardRow label="Sign-in">
+                    <Methods user={u} />
+                  </CardRow>
+                  <CardRow label="Lists">
+                    <ListsText user={u} />
+                  </CardRow>
+                  <CardRow label="Quota">
+                    <QuotaText user={u} />
+                  </CardRow>
+                  <CardRow label="Joined">{dateFmt(u.createdAt)}</CardRow>
+                  <CardRow label="Seen">{ago(u.lastSeenAt)}</CardRow>
+                  <CardRow label="Status">
+                    <StatusBadge user={u} />
+                  </CardRow>
+                </dl>
               </div>
-            ) : (
-              <div className="rounded-t-xl pb-14 -mb-14">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="text-left font-mono text-[10px] tracking-widest text-slate-500 uppercase">
-                      {["User", "Sign-in", "Lists", "Quota", "Joined", "Last seen", "Status"].map((h) => (
-                        <th key={h} className="bg-slate-50 px-3 py-2.5 font-medium first:rounded-tl-xl">{h}</th>
-                      ))}
-                      <th className="w-14 rounded-tr-xl bg-slate-50 px-3 py-2.5" aria-label="Actions" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shown.map((u) => (
-                      <tr key={u.id} className={`border-t border-line ${isBanned(u) ? "opacity-75" : ""}`}>
-                        <td className="max-w-64 px-3 py-2.5"><NameCell user={u} isMe={u.id === me.id} /></td>
-                        <td className="px-3 py-2.5"><Methods user={u} /></td>
-                        <td className={`px-3 py-2.5 whitespace-nowrap ${u.ownedLists + u.memberLists === 0 ? "text-slate-400" : "text-slate-700"}`}>
-                          <ListsText user={u} />
-                        </td>
-                        <td className="px-3 py-2.5 whitespace-nowrap"><QuotaText user={u} /></td>
-                        <td className="px-3 py-2.5 whitespace-nowrap text-slate-600">{dateFmt(u.createdAt)}</td>
-                        <td className="px-3 py-2.5 whitespace-nowrap text-slate-600">{ago(u.lastSeenAt)}</td>
-                        <td className="px-3 py-2.5"><StatusBadge user={u} /></td>
-                        <td className="px-3 py-2.5"><RowMenu user={u} isMe={u.id === me.id} onPick={pick(u)} /></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+            ))}
           </div>
+        ) : (
+          <div className="rounded-t-xl pb-14 -mb-14">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left font-mono text-[10px] tracking-widest text-slate-500 uppercase">
+                  {["User", "Sign-in", "Lists", "Quota", "Joined", "Last seen", "Status"].map((h) => (
+                    <th key={h} className="bg-slate-50 px-3 py-2.5 font-medium first:rounded-tl-xl">
+                      {h}
+                    </th>
+                  ))}
+                  <th className="w-14 rounded-tr-xl bg-slate-50 px-3 py-2.5" aria-label="Actions" />
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((u) => (
+                  <tr key={u.id} className={`border-t border-line ${isBanned(u) ? "opacity-75" : ""}`}>
+                    <td className="max-w-64 px-3 py-2.5">
+                      <NameCell user={u} isMe={u.id === me.id} />
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <Methods user={u} />
+                    </td>
+                    <td
+                      className={`px-3 py-2.5 whitespace-nowrap ${u.ownedLists + u.memberLists === 0 ? "text-slate-400" : "text-slate-700"}`}
+                    >
+                      <ListsText user={u} />
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <QuotaText user={u} />
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap text-slate-600">{dateFmt(u.createdAt)}</td>
+                    <td className="px-3 py-2.5 whitespace-nowrap text-slate-600">{ago(u.lastSeenAt)}</td>
+                    <td className="px-3 py-2.5">
+                      <StatusBadge user={u} />
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <RowMenu user={u} isMe={u.id === me.id} onPick={pick(u)} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
 
       {pending && <ActionDialog pending={pending} onCancel={() => setPending(null)} onDone={finish} />}
     </div>
@@ -404,10 +423,7 @@ function ActionDialog({ pending, onCancel, onDone }: { pending: Pending; onCance
           confirmLabel={make ? "Make admin" : "Remove admin"}
           onCancel={onCancel}
           onConfirm={run(() =>
-            unwrap(
-              authClient.admin.setRole({ userId: user.id, role: make ? "admin" : "user" }),
-              "Failed to change role",
-            ),
+            unwrap(authClient.admin.setRole({ userId: user.id, role: make ? "admin" : "user" }), "Failed to change role"),
           )}
         >
           {make
@@ -424,9 +440,8 @@ function ActionDialog({ pending, onCancel, onDone }: { pending: Pending; onCance
           onCancel={onCancel}
           onConfirm={run(() => unwrap(authClient.admin.removeUser({ userId: user.id }), "Failed to delete user"))}
         >
-          This permanently deletes {user.name}. Lists they share with others go to the member who joined
-          first. Their other lists and every todo in them are deleted. Their memberships in other lists are
-          removed. This can’t be undone.
+          This permanently deletes {user.name}. Lists they share with others go to the member who joined first. Their other
+          lists and every todo in them are deleted. Their memberships in other lists are removed. This can’t be undone.
         </ConfirmDialog>
       );
     }

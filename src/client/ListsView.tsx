@@ -51,9 +51,7 @@ export function ListsView({
   return (
     <div className="space-y-5">
       {lists.length === 0 ? (
-        <p className="py-20 text-center text-sm text-slate-400">
-          No lists yet. Use “New list” above to create one.
-        </p>
+        <p className="py-20 text-center text-sm text-slate-400">No lists yet. Use “New list” above to create one.</p>
       ) : (
         <>
           <ListAccordion

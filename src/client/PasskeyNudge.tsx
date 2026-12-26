@@ -57,8 +57,7 @@ export function PasskeyNudge() {
           <KeyIcon />
         </div>
         <p className="pr-4 text-sm leading-snug text-slate-700">
-          <b className="font-semibold text-slate-900">Sign in faster next time.</b> Add a passkey to skip the email
-          link.
+          <b className="font-semibold text-slate-900">Sign in faster next time.</b> Add a passkey to skip the email link.
         </p>
       </div>
       <div className="mt-3 flex gap-2 pl-11">

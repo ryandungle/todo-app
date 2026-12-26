@@ -42,11 +42,7 @@ export function App() {
   if (location.pathname === "/reset-password") return <ResetPasswordPage />;
 
   if (auth.status === "loading") {
-    return (
-      <div className="flex min-h-dvh items-center justify-center text-sm text-slate-400">
-        Loading…
-      </div>
-    );
+    return <div className="flex min-h-dvh items-center justify-center text-sm text-slate-400">Loading…</div>;
   }
 
   if (auth.status === "signed-out") return <AuthPage />;
@@ -188,9 +184,7 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => Promise<v
         <main tabIndex={-1} className="flex-1 overflow-y-auto outline-none">
           <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-7 sm:py-8">
             {error && (
-              <p className="mb-6 rounded-lg border border-red-100 bg-red-50 px-4 py-2 text-sm text-red-700">
-                {error.message}
-              </p>
+              <p className="mb-6 rounded-lg border border-red-100 bg-red-50 px-4 py-2 text-sm text-red-700">{error.message}</p>
             )}
             <div className="mb-5 empty:hidden">
               <PasskeyNudge />
@@ -230,8 +224,8 @@ function Shell({ user, onSignOut }: { user: AuthUser; onSignOut: () => Promise<v
           onConfirm={onSignOut}
           onCancel={signOut.stay}
         >
-          {unsaved === 1 ? "1 change hasn't" : `${unsaved} changes haven't`} reached the server yet. Signing out now may
-          lose {unsaved === 1 ? "it" : "them"}.
+          {unsaved === 1 ? "1 change hasn't" : `${unsaved} changes haven't`} reached the server yet. Signing out now may lose{" "}
+          {unsaved === 1 ? "it" : "them"}.
         </ConfirmDialog>
       )}
 
@@ -318,9 +312,7 @@ function NewListButton({
         Cancel
       </button>
       {(limitMessage ?? error) && (
-        <p className={`basis-full text-xs ${limitMessage ? "text-amber-700" : "text-red-600"}`}>
-          {limitMessage ?? error}
-        </p>
+        <p className={`basis-full text-xs ${limitMessage ? "text-amber-700" : "text-red-600"}`}>{limitMessage ?? error}</p>
       )}
     </form>
   );

@@ -19,7 +19,11 @@ const legacy = (fields: Record<string, unknown>) =>
   JSON.stringify({ "csp-report": { "effective-directive": "img-src", "blocked-uri": "inline", ...fields } });
 
 it("logs a report-uri report", async () => {
-  const body = legacy({ "blocked-uri": "https://evil.example/a.png", "source-file": "https://app.example/x.js", "line-number": 3 });
+  const body = legacy({
+    "blocked-uri": "https://evil.example/a.png",
+    "source-file": "https://app.example/x.js",
+    "line-number": 3,
+  });
   expect(await report(body)).toEqual({
     status: 204,
     lines: [[{ directive: "img-src", blocked: "https://evil.example", source: "https://app.example/x.js", line: 3 }]],

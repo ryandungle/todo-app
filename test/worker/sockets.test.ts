@@ -120,7 +120,9 @@ it("still ends a banned user's sessions when their sockets can't be looked up", 
   const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
   const res = await send(admin, "POST", "/auth/admin/ban-user", { body: { userId: target.id }, db: failing });
   expect(res.status).toBe(200);
-  await vi.waitFor(() => expect(log).toHaveBeenCalledWith("[ban] closing sockets failed", expect.any(String), expect.any(Error)));
+  await vi.waitFor(() =>
+    expect(log).toHaveBeenCalledWith("[ban] closing sockets failed", expect.any(String), expect.any(Error)),
+  );
   log.mockRestore();
   expect(await count("session WHERE user_id = ?", target.id)).toBe(0);
 });

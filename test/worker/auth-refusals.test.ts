@@ -25,12 +25,18 @@ async function refusal(response: Promise<Response>) {
 }
 
 const setBan = (email: string, on: boolean) =>
-  db.prepare("UPDATE user SET banned = ?, ban_reason = 'x' WHERE email = ?").bind(on ? 1 : 0, email).run();
+  db
+    .prepare("UPDATE user SET banned = ?, ban_reason = 'x' WHERE email = ?")
+    .bind(on ? 1 : 0, email)
+    .run();
 
 async function magicLink(email: string) {
   const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
   await call(null, "POST", "/sign-in/magic-link", { body: { email, callbackURL: "/" } });
-  const link = log.mock.calls.flat().join(" ").match(/\/api\/auth(\/magic-link\/verify\S+)/)![1]!;
+  const link = log.mock.calls
+    .flat()
+    .join(" ")
+    .match(/\/api\/auth(\/magic-link\/verify\S+)/)![1]!;
   log.mockRestore();
   return link;
 }
@@ -39,7 +45,10 @@ async function magicLink(email: string) {
 async function google() {
   const start = await call(null, "POST", "/sign-in/social", { body: { provider: "google", callbackURL: "/" } });
   const { url } = (await start.json()) as { url: string };
-  const cookie = start.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+  const cookie = start.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
   return { state: new URL(url).searchParams.get("state"), headers: { Cookie: cookie } };
 }
 
@@ -58,8 +67,14 @@ const signIn = (email: string, password: string, options?: Options) =>
   call(null, "POST", "/sign-in/email", { body: { email, password }, ...options });
 
 const cases: Record<string, [run: () => Promise<Response>, expected: unknown[]]> = {
-  "wrong password": [() => signIn(member, "wrong-password"), [401, "INVALID_EMAIL_OR_PASSWORD", "Invalid email or password", null]],
-  "unknown email": [() => signIn("nobody@example.test", PASSWORD), [401, "INVALID_EMAIL_OR_PASSWORD", "Invalid email or password", null]],
+  "wrong password": [
+    () => signIn(member, "wrong-password"),
+    [401, "INVALID_EMAIL_OR_PASSWORD", "Invalid email or password", null],
+  ],
+  "unknown email": [
+    () => signIn("nobody@example.test", PASSWORD),
+    [401, "INVALID_EMAIL_OR_PASSWORD", "Invalid email or password", null],
+  ],
   "banned user, password": [() => signIn(banned, PASSWORD), [403, "BANNED_USER", "Your account has been suspended.", null]],
   "banned user, magic link": [async () => call(null, "GET", await magicLink(banned)), [302, null, null, "/?error=BANNED_USER"]],
   "banned user, Google": [
@@ -73,7 +88,12 @@ const cases: Record<string, [run: () => Promise<Response>, expected: unknown[]]>
       );
       return call(null, "GET", `/callback/google?code=c&state=${state}`, { headers });
     },
-    [302, null, null, "http://localhost:5173/api/auth/error?error=BANNED_USER&error_description=Your+account+has+been+suspended."],
+    [
+      302,
+      null,
+      null,
+      "http://localhost:5173/api/auth/error?error=BANNED_USER&error_description=Your+account+has+been+suspended.",
+    ],
   ],
   "captcha missing": [() => signIn(member, PASSWORD, turnstile()), [400, "MISSING_RESPONSE", "Missing CAPTCHA response", null]],
   "captcha rejected": [
@@ -86,12 +106,18 @@ const cases: Record<string, [run: () => Promise<Response>, expected: unknown[]]>
   "expired magic link": [
     async () => {
       const link = await magicLink(member);
-      await db.prepare("UPDATE verification SET expires_at = ?").bind(Date.now() - DAY).run();
+      await db
+        .prepare("UPDATE verification SET expires_at = ?")
+        .bind(Date.now() - DAY)
+        .run();
       return call(null, "GET", link);
     },
     [302, null, null, "http://localhost:5173/?error=INVALID_TOKEN"],
   ],
-  "made-up magic link": [() => call(null, "GET", "/magic-link/verify?token=nope&callbackURL=/"), [302, null, null, "http://localhost:5173/?error=INVALID_TOKEN"]],
+  "made-up magic link": [
+    () => call(null, "GET", "/magic-link/verify?token=nope&callbackURL=/"),
+    [302, null, null, "http://localhost:5173/?error=INVALID_TOKEN"],
+  ],
   "Google: user declined": [
     async () => {
       const { state, headers } = await google();
@@ -99,8 +125,14 @@ const cases: Record<string, [run: () => Promise<Response>, expected: unknown[]]>
     },
     [302, null, null, "http://localhost:5173/api/auth/error?error=access_denied"],
   ],
-  "Google: no state": [() => call(null, "GET", "/callback/google?code=c"), [302, null, null, "http://localhost:5173/api/auth/error?error=state_not_found"]],
-  "Google: unknown state": [() => call(null, "GET", "/callback/google?code=c&state=nope"), [302, null, null, "http://localhost:5173/api/auth/error?error=state_mismatch"]],
+  "Google: no state": [
+    () => call(null, "GET", "/callback/google?code=c"),
+    [302, null, null, "http://localhost:5173/api/auth/error?error=state_not_found"],
+  ],
+  "Google: unknown state": [
+    () => call(null, "GET", "/callback/google?code=c&state=nope"),
+    [302, null, null, "http://localhost:5173/api/auth/error?error=state_mismatch"],
+  ],
   "Google: code refused": [
     async () => {
       const { state, headers } = await google();
@@ -110,10 +142,22 @@ const cases: Record<string, [run: () => Promise<Response>, expected: unknown[]]>
     [302, null, null, "http://localhost:5173/api/auth/error?error=invalid_code"],
   ],
   "admin: signed out": [() => call(null, "POST", "/admin/ban-user", { body: { userId: user.id } }), [401, null, null, null]],
-  "admin: not an admin": [() => call(user, "POST", "/admin/ban-user", { body: { userId: admin.id } }), [403, "YOU_ARE_NOT_ALLOWED_TO_BAN_USERS", "You are not allowed to ban users", null]],
-  "admin: remove, not an admin": [() => call(user, "POST", "/admin/remove-user", { body: { userId: admin.id } }), [403, "YOU_ARE_NOT_ALLOWED_TO_DELETE_USERS", "You are not allowed to delete users", null]],
-  "admin: unknown user": [() => call(admin, "POST", "/admin/ban-user", { body: { userId: "nope" } }), [404, "USER_NOT_FOUND", "User not found", null]],
-  "admin: ban yourself": [() => call(admin, "POST", "/admin/ban-user", { body: { userId: admin.id } }), [400, "YOU_CANNOT_BAN_YOURSELF", "You cannot ban yourself", null]],
+  "admin: not an admin": [
+    () => call(user, "POST", "/admin/ban-user", { body: { userId: admin.id } }),
+    [403, "YOU_ARE_NOT_ALLOWED_TO_BAN_USERS", "You are not allowed to ban users", null],
+  ],
+  "admin: remove, not an admin": [
+    () => call(user, "POST", "/admin/remove-user", { body: { userId: admin.id } }),
+    [403, "YOU_ARE_NOT_ALLOWED_TO_DELETE_USERS", "You are not allowed to delete users", null],
+  ],
+  "admin: unknown user": [
+    () => call(admin, "POST", "/admin/ban-user", { body: { userId: "nope" } }),
+    [404, "USER_NOT_FOUND", "User not found", null],
+  ],
+  "admin: ban yourself": [
+    () => call(admin, "POST", "/admin/ban-user", { body: { userId: admin.id } }),
+    [400, "YOU_CANNOT_BAN_YOURSELF", "You cannot ban yourself", null],
+  ],
   "admin: disabled endpoint": [() => call(admin, "POST", "/admin/create-user", { body: {} }), [404, null, null, null]],
   "sign-up: email taken": [
     () => call(null, "POST", "/sign-up/email", { body: { email: member, name: "T", password: PASSWORD } }),
@@ -135,8 +179,19 @@ const cases: Record<string, [run: () => Promise<Response>, expected: unknown[]]>
     () => call(null, "POST", "/sign-in/social", { body: { provider: "google", callbackURL: "https://evil.example" } }),
     [403, "INVALID_CALLBACK_URL", "Invalid callbackURL", null],
   ],
-  "missing fields": [() => call(null, "POST", "/sign-in/email", { body: {} }), [400, "VALIDATION_ERROR", "[body.email] Invalid input: expected string, received undefined; [body.password] Invalid input: expected string, received undefined", null]],
-  "malformed JSON": [() => call(null, "POST", "/sign-in/email", { rawBody: "{nope" }), [400, "BAD_REQUEST", "Invalid JSON in request body", null]],
+  "missing fields": [
+    () => call(null, "POST", "/sign-in/email", { body: {} }),
+    [
+      400,
+      "VALIDATION_ERROR",
+      "[body.email] Invalid input: expected string, received undefined; [body.password] Invalid input: expected string, received undefined",
+      null,
+    ],
+  ],
+  "malformed JSON": [
+    () => call(null, "POST", "/sign-in/email", { rawBody: "{nope" }),
+    [400, "BAD_REQUEST", "Invalid JSON in request body", null],
+  ],
   "unknown endpoint": [() => call(null, "GET", "/nope"), [404, null, null, null]],
 };
 

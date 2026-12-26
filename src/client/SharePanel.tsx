@@ -72,12 +72,7 @@ export function SharePanel({ list, currentUserId, onClose, onRename, onDelete, o
   };
 
   return (
-    <Modal
-      labelledBy="share-title"
-      onClose={onClose}
-      locked={removing}
-      className="flex max-w-md flex-col overflow-hidden"
-    >
+    <Modal labelledBy="share-title" onClose={onClose} locked={removing} className="flex max-w-md flex-col overflow-hidden">
       <div className="border-b border-line px-6 py-4">
         <div className="eyebrow text-slate-500">{isOwner ? "Share list" : "Shared list"}</div>
         {isOwner ? (
@@ -102,9 +97,7 @@ export function SharePanel({ list, currentUserId, onClose, onRename, onDelete, o
       <div className="overflow-y-auto px-6 py-4">
         {isOwner && (
           <form onSubmit={handleAdd} className="mb-4" noValidate>
-            <label className="mb-1.5 block text-sm font-medium text-slate-700">
-              Invite by email
-            </label>
+            <label className="mb-1.5 block text-sm font-medium text-slate-700">Invite by email</label>
             <div className="flex gap-2">
               <input
                 type="email"
@@ -175,9 +168,7 @@ export function SharePanel({ list, currentUserId, onClose, onRename, onDelete, o
                   </div>
                   <span
                     className={`rounded-full px-2 py-0.5 font-mono text-[10px] tracking-wider uppercase ${
-                      m.role === "owner"
-                        ? "bg-amber-50 text-amber-700"
-                        : "bg-brand-500/10 text-brand-600"
+                      m.role === "owner" ? "bg-amber-50 text-amber-700" : "bg-brand-500/10 text-brand-600"
                     }`}
                   >
                     {m.role}
@@ -194,7 +185,9 @@ export function SharePanel({ list, currentUserId, onClose, onRename, onDelete, o
                   )}
                   {canRemove && (
                     <button
-                      onClick={() => void run(`member:${m.userId}`, `Couldn't remove ${m.name}`, () => actions.remove(m.userId))}
+                      onClick={() =>
+                        void run(`member:${m.userId}`, `Couldn't remove ${m.name}`, () => actions.remove(m.userId))
+                      }
                       className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
                       aria-label={`Remove ${m.name}`}
                     >

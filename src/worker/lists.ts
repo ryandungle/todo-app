@@ -96,23 +96,18 @@ function newList(db: Db, userId: string, name: string) {
 /** A new list owned by `userId` with its first todos: the statements that create it and the `List` the API returns. */
 export function newListWithTodos(db: Db, userId: string, name: string, titles: readonly string[]) {
   const { created, statements } = newList(db, userId, name);
-  const rows = titles.map(
-    (title, i): typeof todos.$inferInsert => ({
-      id: crypto.randomUUID(),
-      listId: created.id,
-      title,
-      completed: false,
-      // The list view sorts newest first, so stepping back 1 ms per title keeps the given order.
-      createdAt: created.createdAt - i,
-      createdBy: userId,
-    }),
-  );
+  const rows = titles.map((title, i): typeof todos.$inferInsert => ({
+    id: crypto.randomUUID(),
+    listId: created.id,
+    title,
+    completed: false,
+    // The list view sorts newest first, so stepping back 1 ms per title keeps the given order.
+    createdAt: created.createdAt - i,
+    createdBy: userId,
+  }));
   return {
     created,
-    statements: [
-      ...statements,
-      ...chunk(rows, TODO_ROWS_PER_INSERT).map((part) => db.insert(todos).values(part)),
-    ] as const,
+    statements: [...statements, ...chunk(rows, TODO_ROWS_PER_INSERT).map((part) => db.insert(todos).values(part))] as const,
   };
 }
 
@@ -173,10 +168,7 @@ export const lists = new Hono<Env>()
   .get("/overview", async (c) => {
     const db = c.get("db");
     const userId = c.get("session").user.id;
-    const myLists = db
-      .select({ listId: listMember.listId })
-      .from(listMember)
-      .where(eq(listMember.userId, userId));
+    const myLists = db.select({ listId: listMember.listId }).from(listMember).where(eq(listMember.userId, userId));
     const rows = await selectTodos(db, sql`${todos.listId} IN ${myLists}`);
     return c.json({ todos: rows.map((row) => ({ ...toTodo(row), listName: row.listName })) } satisfies Overview);
   })

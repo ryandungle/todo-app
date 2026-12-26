@@ -15,7 +15,6 @@ export const newCountsByList = (
       l.id,
       l.id === excludeListId
         ? 0
-        : todos.filter((t) => t.listId === l.id && t.createdBy?.id !== meId && t.createdAt > (l.lastSeenAt ?? 0))
-            .length,
+        : todos.filter((t) => t.listId === l.id && t.createdBy?.id !== meId && t.createdAt > (l.lastSeenAt ?? 0)).length,
     ]),
   );

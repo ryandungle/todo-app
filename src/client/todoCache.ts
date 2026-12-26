@@ -85,10 +85,7 @@ export function findLanded(onServer: Todo[], known: Todo[], placeholder: Todo): 
   const knownIds = new Set(known.map((t) => t.id));
   return onServer.find(
     (t) =>
-      !knownIds.has(t.id) &&
-      !t.completed &&
-      t.title === placeholder.title &&
-      t.createdBy?.id === placeholder.createdBy?.id,
+      !knownIds.has(t.id) && !t.completed && t.title === placeholder.title && t.createdBy?.id === placeholder.createdBy?.id,
   );
 }
 
@@ -134,5 +131,9 @@ export function overviewForLists(overview: Overview, lists: List[]): Overview {
 
 /** Keeps the first copy of each todo, which is the most recently patched one (see `overviewWithList`). */
 export const uniqueTodos = (overview: Overview): Overview => ({
-  todos: [...overview.todos.reduce((byId, t) => (byId.has(t.id) ? byId : byId.set(t.id, t)), new Map<string, OverviewTodo>()).values()],
+  todos: [
+    ...overview.todos
+      .reduce((byId, t) => (byId.has(t.id) ? byId : byId.set(t.id, t)), new Map<string, OverviewTodo>())
+      .values(),
+  ],
 });

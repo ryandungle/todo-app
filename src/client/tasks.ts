@@ -19,11 +19,9 @@ export const countByFilter = (todos: Todo[]): Record<Filter, number> => ({
 });
 
 /** Who added or completed something, from my point of view. */
-export const actorLabel = (actor: Actor | null, meId: string) =>
-  actor ? (actor.id === meId ? "you" : actor.name) : null;
+export const actorLabel = (actor: Actor | null, meId: string) => (actor ? (actor.id === meId ? "you" : actor.name) : null);
 
-export const shortDay = (ts: number) =>
-  new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+export const shortDay = (ts: number) => new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
 export function relativeTime(ts: number, now = Date.now()) {
   const min = Math.round((now - ts) / 60_000);

@@ -27,7 +27,10 @@ describe("GET /api/lists", () => {
     const query = queries.find((q) => q.includes("count(*)") && q.includes("list_member"));
     expect(query).toBeDefined();
     const params = Array<string>(query!.split("?").length - 1).fill(owner.id);
-    const plan = await db.prepare(`EXPLAIN QUERY PLAN ${query}`).bind(...params).all<{ detail: string }>();
+    const plan = await db
+      .prepare(`EXPLAIN QUERY PLAN ${query}`)
+      .bind(...params)
+      .all<{ detail: string }>();
     const steps = plan.results.map((r) => r.detail);
     expect(steps.length).toBeGreaterThan(0);
     expect(steps.filter((s) => s.startsWith("SCAN"))).toEqual([]);
